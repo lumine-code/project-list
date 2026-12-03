@@ -77,12 +77,12 @@
     }
   },
   "dependencies": {
-    "@lumine-code/season": "github:lumine-code/season#3a20ad180036c2613daf5cfb0e71996c1942b13d",
+    "@lumine-code/season": "github:lumine-code/season#4d0a4d5d4f2e25b68140718465229a08f5c83a44",
     "tinyglobby": "^0.2.17"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@lumine-code/fs-temp": "github:lumine-code/fs-temp#4d180e66a6f27cf64ec980b3a335ce43cded3522",
+    "@lumine-code/fs-temp": "github:lumine-code/fs-temp#e3ed636187bcece459b476542cd1e59c9c8a1fc3",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "eslint-plugin-n": "^18.6.0",
