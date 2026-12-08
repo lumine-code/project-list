@@ -51,7 +51,7 @@ describe("project-list native Launcher flow", () => {
     expect(result.status).toBe("success");
     const record = chooser.pickers.get(lumine.workspace.getMainWindow());
     expect(record.context.project.paths).toEqual(roots);
-    expect(record.host.getModel().getSelectedItem().id).toBe("project-folder");
+    expect(record.host.getModel().getSelectedItem().id).toBe("project-folder:new-window");
     expect(record.host.isVisible()).toBe(true);
     expect(host.isVisible()).toBe(false);
     expect(lumine.workspace.getModalTrail()).toEqual(["Projects", "Open"]);
@@ -61,13 +61,17 @@ describe("project-list native Launcher flow", () => {
   it("opens every project root in one new window with its dev and safe mode metadata", async () => {
     item.devMode = true;
     item.safeMode = true;
+    spyOn(lumine.window, "isDevMode").and.returnValue(true);
+    spyOn(lumine.window, "isSafeMode").and.returnValue(false);
     const { host: child, context } = await openChooser();
     expect(context.project.devMode).toBe(true);
     expect(context.project.safeMode).toBe(true);
-    const result = await child.getModel().confirmSelection();
+    const picker = child.getModel();
+    expect(picker.getItems().map(({ id }) => id)).not.toContain("project-folder:this-window");
+    const result = await picker.confirmSelection();
 
     expect(result.status).toBe("success");
-    expect(result.command).toBe("launcher:open-new-window");
+    expect(result.command).toBe("launcher:use-default-action");
     expect(lumine.application.openWindow).toHaveBeenCalledOnceWith({
       pathsToOpen: roots,
       newWindow: true,
@@ -81,10 +85,18 @@ describe("project-list native Launcher flow", () => {
   });
 
   it("switches the current project to all roots through the child picker", async () => {
+    item.devMode = true;
+    item.safeMode = true;
+    spyOn(lumine.window, "isDevMode").and.returnValue(true);
+    spyOn(lumine.window, "isSafeMode").and.returnValue(true);
     const { host: child } = await openChooser();
-    const result = await child.getModel().runAction("launcher:open-this-window");
+    const picker = child.getModel();
+    await picker.selectItemById("project-folder:this-window");
+    expect(picker.getSelectedItem().id).toBe("project-folder:this-window");
+    const result = await picker.confirmSelection();
 
     expect(result.status).toBe("success");
+    expect(result.command).toBe("launcher:use-default-action");
     expect(lumine.project.setState).toHaveBeenCalledOnceWith(roots);
     expect(lumine.application.openWindow).not.toHaveBeenCalled();
     expect(lumine.workspace.openEditorWindow).not.toHaveBeenCalled();
