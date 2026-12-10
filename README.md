@@ -89,7 +89,8 @@ Tweak the appearance of the list by adding CSS to your `styles.css`:
 
 ## Services
 
-- [`project-list`](docs/project-list.md): provided to expose the project list manager — used by tree-view's empty project view to show a "List projects" button, and by window-title to resolve the current project title via `getCurrentProject()` / `onDidChangeCurrentProject()`.
+- [`project-list`](docs/project-list.md): provided to identify and observe the current project and open the project picker in a specified editor window.
+- `launcher`: consumed to choose how and where to open a project with all its folders and launch modes.
 - `open-external`: consumed to open project folders externally or show them in the system file manager. For multi-path projects, the action is applied to each path.
 
 ## Contributing

@@ -3,7 +3,7 @@ const fs = require("fs");
 const temp = require("@lumine-code/fs-temp").track();
 
 describe("project-list item actions", () => {
-  let main, list;
+  let main, list, launcherLease;
 
   beforeEach(async () => {
     jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
@@ -15,6 +15,8 @@ describe("project-list item actions", () => {
   });
 
   afterEach(async () => {
+    launcherLease?.dispose();
+    launcherLease = null;
     await lumine.packages.deactivatePackage("project-list");
   });
 
@@ -176,14 +178,14 @@ describe("project-list item actions", () => {
       expect(list.selectListHost.isVisible()).toBeFalse();
     });
 
-    it("dispatches alt-enter to Launcher from the picker's mini editor", async () => {
+    it("opens Launcher via Alt-Enter from the picker's mini editor", async () => {
       const item = { title: "Plain", text: "Plain", paths: [__dirname] };
       list.restart = false;
       list.items = [item];
       await list.selectList.setItems([item]);
       list.selectListHost.show();
       const choose = jasmine.createSpy("choose opener");
-      const command = lumine.commands.add("lumine-workspace", "launcher:open", choose);
+      launcherLease = lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: choose });
       const event = new KeyboardEvent("keydown", {
         key: "Enter",
         code: "Enter",
@@ -198,8 +200,10 @@ describe("project-list item actions", () => {
       lumine.keymaps.handleKeyboardEvent(event);
 
       await conditionPromise(() => choose.calls.count() === 1);
-      command.dispose();
-      expect(choose.calls.mostRecent().args[0].detail.project.paths).toEqual([__dirname]);
+      expect(choose).toHaveBeenCalledOnceWith({
+        pane: lumine.workspace.getMainWindow().getEditorContainer().getActivePane(),
+        project: { paths: [__dirname] },
+      });
       expect(lumine.project.setState).not.toHaveBeenCalled();
       expect(lumine.application.openWindow).not.toHaveBeenCalled();
     });

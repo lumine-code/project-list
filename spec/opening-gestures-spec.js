@@ -93,7 +93,7 @@ describe("project-list standard opening gestures", () => {
   }
 
   function chooser(listener = jasmine.createSpy("choose")) {
-    leases.add(lumine.commands.add("lumine-workspace", "launcher:open", listener));
+    leases.add(lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: listener }));
     return listener;
   }
 
@@ -102,12 +102,10 @@ describe("project-list standard opening gestures", () => {
     const result = await click(items[1], { altKey: true });
     expect(result.status).toBe("success");
     expect(result.command).toBe("project-list:open");
-    expect(choose).toHaveBeenCalledTimes(1);
-    expect(choose.calls.mostRecent().args[0].detail.project.paths).toEqual([betaPath, extraPath]);
-    expect(choose.calls.mostRecent().args[0].detail.project.devMode).toBe(true);
-    expect(choose.calls.mostRecent().args[0].target).toBe(
-      lumine.workspace.getMainWindow().getElement(),
-    );
+    expect(choose).toHaveBeenCalledOnceWith({
+      pane: lumine.workspace.getMainWindow().getEditorContainer().getActivePane(),
+      project: { paths: [betaPath, extraPath], devMode: true },
+    });
     expect(open).not.toHaveBeenCalled();
     expect(lumine.application.openWindow).not.toHaveBeenCalled();
     expect(external.openExternal).not.toHaveBeenCalled();
@@ -141,11 +139,28 @@ describe("project-list standard opening gestures", () => {
     lumine.keymaps.handleKeyboardEvent(event);
     const result = await finished;
     expect(result.command).toBe("project-list:open");
-    expect(choose).toHaveBeenCalledTimes(1);
-    expect(choose.calls.mostRecent().args[0].detail.project.paths).toEqual([betaPath, extraPath]);
-    expect(choose.calls.mostRecent().args[0].detail.project.devMode).toBe(true);
+    expect(choose).toHaveBeenCalledOnceWith({
+      pane: lumine.workspace.getMainWindow().getEditorContainer().getActivePane(),
+      project: { paths: [betaPath, extraPath], devMode: true },
+    });
     expect(open).not.toHaveBeenCalled();
     expect(lumine.application.openWindow).not.toHaveBeenCalled();
+  });
+
+  it("returns to the earlier Launcher provider when its replacement retires", () => {
+    const first = chooser();
+    const replacement = jasmine.createSpy("replacement Launcher");
+    const lease = lumine.packages.serviceHub.provide("launcher", "1.0.0", { open: replacement });
+    leases.add(lease);
+
+    owner.performAction(items[0], "choose-opener");
+    expect(replacement).toHaveBeenCalledTimes(1);
+    expect(first).not.toHaveBeenCalled();
+
+    lease.dispose();
+    owner.performAction(items[0], "choose-opener");
+    expect(first).toHaveBeenCalledTimes(1);
+    expect(replacement).toHaveBeenCalledTimes(1);
   });
 
   it("Ctrl-Alt-clicks only the external action for the clicked item", async () => {

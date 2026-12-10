@@ -8,6 +8,30 @@ describe("project pickers in editor windows", () => {
     await lumine.packages.deactivatePackage("project-list");
     await lumine.workspace.discardEditorWindows();
   });
+
+  it("opens the service picker in the requested window and leaves it open on repeat", async () => {
+    const workspace = lumine.workspace;
+    const main = lumine.packages.getActivePackage("project-list").mainModule;
+    const { openPicker } = main.provideProjectList();
+    const extra = await workspace.openEditorWindow({ show: false });
+    const list = main.projectList;
+    spyOn(list, "performLoadProjects").and.resolveTo({ items: [], status: null });
+
+    await openPicker(extra);
+    const { host, model } = list.windowLists.get(extra);
+    expect(host.isVisible()).toBe(true);
+    expect(model.getElement().ownerDocument).toBe(extra.getDocument());
+    expect(list.windowLists.has(workspace.getMainWindow())).toBe(false);
+
+    await openPicker(extra);
+    expect(host.isVisible()).toBe(true);
+    expect(list.windowLists.get(extra).host).toBe(host);
+
+    await lumine.packages.deactivatePackage("project-list");
+    await openPicker(extra);
+    expect(list.windowLists.size).toBe(0);
+  });
+
   it("publishes a cache update to every window while preserving each query", async () => {
     const list = lumine.packages.getActivePackage("project-list").mainModule.projectList;
     const extra = await lumine.workspace.openEditorWindow({ show: false });
