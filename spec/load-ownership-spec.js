@@ -4,7 +4,7 @@ const temp = require("@lumine-code/fs-temp").track();
 const { Disposable, Task } = require("lumine");
 
 describe("project-list asynchronous load ownership", () => {
-  let list, directory, configPath, cachePath, tasks;
+  let list, directory, configPath, cachePath, tasks, service, serviceConnection;
 
   function writeConfig(title) {
     fs.writeFileSync(configPath, JSON.stringify([{ title, paths: [directory], scan: true }]));
@@ -66,12 +66,63 @@ describe("project-list asynchronous load ownership", () => {
       tasks.push(task);
       return task;
     });
+    serviceConnection = lumine.packages.serviceHub.consume("project-list", "^1.0.0", (provided) => {
+      service = provided;
+    });
   });
 
   afterEach(async () => {
+    serviceConnection?.dispose();
     if (lumine.packages.isPackageActive("project-list")) {
       await lumine.packages.deactivatePackage("project-list");
     }
+  });
+
+  it("prepares the current project through the service without opening a picker", async () => {
+    lumine.project.setPaths([directory]);
+    const changed = jasmine.createSpy("current project changed");
+    const observation = service.onDidChangeCurrentProject(changed);
+    try {
+      expect(service.getCurrentProject()).toBeNull();
+      expect(tasks.length).toBe(0);
+
+      const controller = new AbortController();
+      const cancelled = service.ensureIndex({ signal: controller.signal });
+      await conditionPromise(() => tasks.length === 1);
+      const operation = list.activeOperation;
+      const pending = service.ensureIndex();
+      expect(operation.clients.size).toBe(2);
+      controller.abort();
+      expect(await cancelled).toBeUndefined();
+      expect(operation.controller.signal.aborted).toBe(false);
+
+      tasks[0].deliver([]);
+      const project = await pending;
+      expect(project?.title).toBe("Original");
+      expect(service.getCurrentProject()).toBe(project);
+      expect(changed).toHaveBeenCalledOnceWith(project);
+      expect(await service.ensureIndex()).toBe(project);
+      expect(tasks.length).toBe(1);
+      expect(list.windowLists.size).toBe(0);
+    } finally {
+      observation.dispose();
+    }
+  });
+
+  it("joins a forced refresh and stops reporting results when the provider retires", async () => {
+    const refresh = list.updateView(false);
+    await conditionPromise(() => tasks.length === 1);
+    const operation = list.activeOperation;
+    const pending = service.ensureIndex();
+    expect(list.activeOperation).toBe(operation);
+    expect(operation.clients.size).toBe(2);
+
+    await lumine.packages.deactivatePackage("project-list");
+    expect(await pending).toBeUndefined();
+    expect(await service.ensureIndex()).toBeUndefined();
+    await refresh;
+    expect(tasks.length).toBe(1);
+    expect(tasks[0].terminate).toHaveBeenCalledTimes(1);
   });
 
   it("settles and stops a scan on deactivation without changing cache or committed entries", async () => {

@@ -1,13 +1,13 @@
 # project-list
 
-Identifies the current project, observes changes to it, and opens the project picker.
+Identifies the current project, observes changes to it, prepares the project index, and opens the project picker.
 
 |             |                                   |
 | ----------- | --------------------------------- |
 | Version     | `1.0.0`                           |
 | Provided by | `provideProjectList()`            |
 | Consumed by | `consumeProjectList(projectList)` |
-| Owner       | `project-list` (bundled)          |
+| Owner       | `project-list`                    |
 
 A window's "current project" is a `project-list` concept, not a core one: core knows only about project _folders_. This service is how a title template, a status tile, or a session-scoped feature learns which named project those folders belong to.
 
@@ -31,6 +31,7 @@ In your `package.json`:
 type ProjectList = {
   getCurrentProject(): Project | null;
   onDidChangeCurrentProject(callback: (project: Project | null) => void): Disposable;
+  ensureIndex?(options?: { signal?: AbortSignal }): Promise<Project | null | undefined>;
   openPicker(window: EditorWindow): Promise<void>;
 };
 ```
@@ -39,6 +40,7 @@ type ProjectList = {
 | ------------------------------------- | ------------------------------------------------------------------------------------------- |
 | `getCurrentProject()`                 | The project matching the window's current paths, or `null` when the folders match no entry. |
 | `onDidChangeCurrentProject(callback)` | Fires when the resolved project changes, including to `null`. Returns a `Disposable`.       |
+| `ensureIndex({ signal })`             | Prepares the current project and returns it without opening the picker.                     |
 | `openPicker(window)`                  | Shows the picker in the supplied editor window. Leaves it visible if it is already open.    |
 
 ## Minimal example
@@ -73,6 +75,8 @@ The current project is **resolved from the window's project folders**, not store
 `onDidChangeCurrentProject` fires only when the resolved project actually changes, not on every folder change, and the comparison is by identity of the entry rather than by object — so a re-read of the config that produces an equal entry does not fire.
 
 It does **not** replay the current value on subscribe. Read `getCurrentProject()` yourself for the initial state, as the example does.
+
+Call `ensureIndex?.({ signal })` when your UI needs the current project before someone opens the picker. It shares a running load and reuses an up-to-date index. The promise resolves to `null` when the index is ready and the folders match no entry, or to `undefined` when the request is aborted, superseded or made through a retired service. Aborting one request leaves other callers waiting for the same load.
 
 Pass the editor window that owns the initiating UI to `openPicker`. The promise resolves when the picker finishes opening. Requests for a destroyed window or through a retired service leave the workspace alone.
 
