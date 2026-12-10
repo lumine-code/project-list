@@ -54,9 +54,13 @@ describe("project-list asynchronous load ownership", () => {
         terminate: jasmine.createSpy("terminate").and.returnValue(true),
         deliver(entries) {
           task.queuedEntries(entries);
+          callbacks.get("task:completed")?.();
         },
         fail(error) {
           callbacks.get("task:error")?.(error);
+        },
+        failNative(error) {
+          callbacks.get("task:failed")?.(error);
         },
       };
       tasks.push(task);
@@ -116,6 +120,36 @@ describe("project-list asynchronous load ownership", () => {
     await pending;
     expect(list.items.map((item) => item.title)).toEqual(["Original", "ready-folder"]);
   });
+
+  for (const withEntries of [false, true]) {
+    it(`settles a native worker failure ${withEntries ? "after delivering entries" : "before delivering entries"}`, async () => {
+      const pending = list.updateView(false);
+      await conditionPromise(() => tasks.length === 1);
+      const task = tasks[0];
+      const operation = list.activeOperation;
+      const error = new Error("Project scan worker exited unexpectedly");
+      if (withEntries) {
+        task.queuedEntries(["incomplete"]);
+        expect(operation.items.map(({ title }) => title)).toEqual(["Original"]);
+      }
+      task.failNative(error);
+      if (operation.tasks.has(task))
+        throw new Error("Native worker failure did not settle the scan.");
+      const publication = await pending;
+      task.deliver(["late"]);
+
+      expect(publication.status).toEqual({
+        type: "error",
+        message: `buildCache: ${error}`,
+        sticky: true,
+      });
+      expect(list.items.map(({ title }) => title)).toEqual(["Original"]);
+      expect(list.activeOperation).toBeNull();
+      expect(task.terminate).toHaveBeenCalledTimes(1);
+      expect(fs.existsSync(cachePath)).toBe(false);
+      expect(lumine.window.broadcast).not.toHaveBeenCalled();
+    });
+  }
 
   it("restarts pending scans for a new project generation and matches its latest roots", async () => {
     const currentRoot = path.join(directory, "current");
