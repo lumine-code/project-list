@@ -255,7 +255,10 @@ describe("project-list asynchronous load ownership", () => {
       publish: null,
     });
     await conditionPromise(() => tasks.length === 1);
+    const operation = list.activeOperation;
     controller.abort();
+    expect(operation.clients.size).toBe(0);
+    expect(operation.controller.signal.aborted).toBeTrue();
     tasks[0].deliver(["late-folder"]);
     await expectAsync(pending).toBeResolved();
 
