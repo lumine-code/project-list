@@ -160,6 +160,34 @@ describe("project-list asynchronous load ownership", () => {
     ]);
   });
 
+  it("shares scan keys across workers without copying progress for title-only consumers", async () => {
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify([
+        { title: "First", paths: [directory], scan: "one-*" },
+        { title: "Second", paths: [directory], scan: "*" },
+      ]),
+    );
+    const pending = service.ensureIndex();
+    await conditionPromise(() => tasks.length === 1);
+    const items = list.activeOperation.items;
+    const slice = spyOn(items, "slice").and.callThrough();
+    const key = spyOn(list, "projectKey").and.callThrough();
+    tasks[0].deliver(["one-folder"]);
+    await conditionPromise(() => tasks.length === 2);
+    const first = items.find((item) => item.title === "one-folder");
+    tasks[1].deliver(["one-folder", "two-folder"]);
+    await pending;
+    expect(list.items.map((item) => item.title)).toEqual([
+      "First",
+      "Second",
+      "one-folder",
+      "two-folder",
+    ]);
+    expect(key.calls.allArgs().filter(([item]) => item === first)).toHaveSize(1);
+    expect(slice).not.toHaveBeenCalled();
+  });
+
   it("does not expose partial worker data as the committed cache", async () => {
     const committed = list.items;
     const pending = list.updateView(false);

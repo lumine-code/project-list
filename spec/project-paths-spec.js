@@ -102,6 +102,28 @@ describe("project-list project paths", () => {
       spyOn(list, "ensureConfigFile").and.resolveTo();
     });
 
+    it("checks a shared root once per build and preserves all unprobed roots", async () => {
+      const first = path.join(dir, "first");
+      const last = path.join(dir, "last");
+      fs.mkdirSync(first);
+      fs.writeFileSync(
+        configPath,
+        JSON.stringify([
+          { title: "First", paths: [first, last] },
+          { title: "Second", paths: [first] },
+        ]),
+      );
+      const stat = spyOn(fs.promises, "stat").and.callThrough();
+      await list.buildCache();
+      expect(list.items.map((item) => item.title)).toEqual(["First", "Second"]);
+      expect(list.items[0].paths).toEqual([first + path.sep, last + path.sep]);
+      expect(stat.calls.allArgs().filter(([root]) => root === first)).toHaveSize(1);
+      expect(stat.calls.allArgs().some(([root]) => root === last)).toBeFalse();
+      fs.rmdirSync(first);
+      await list.buildCache();
+      expect(list.items).toEqual([]);
+    });
+
     it("retains missing configured roots when another root exists", async () => {
       const existing = path.join(dir, "existing");
       const missing = path.join(dir, "missing");
