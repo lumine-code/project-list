@@ -51,7 +51,7 @@ describe("project-list native Launcher flow", () => {
     expect(result.status).toBe("success");
     const record = chooser.pickers.get(lumine.workspace.getMainWindow());
     expect(record.context.project.paths).toEqual(roots);
-    expect(record.host.getModel().getSelectedItem().id).toBe("project-folder:new-window");
+    expect(record.host.getModel().getSelectedItem().id).toBe("project-folder");
     expect(record.host.isVisible()).toBe(true);
     expect(host.isVisible()).toBe(false);
     expect(lumine.workspace.getModalTrail()).toEqual(["Projects", "Open"]);
@@ -67,11 +67,13 @@ describe("project-list native Launcher flow", () => {
     expect(context.project.devMode).toBe(true);
     expect(context.project.safeMode).toBe(true);
     const picker = child.getModel();
-    expect(picker.getItems().map(({ id }) => id)).not.toContain("project-folder:this-window");
+    expect(picker.getAvailableActions().map(({ command }) => command)).not.toContain(
+      "launcher:switch-project-in-this-window",
+    );
     const result = await picker.confirmSelection();
 
     expect(result.status).toBe("success");
-    expect(result.command).toBe("launcher:use-default-action");
+    expect(result.command).toBe("launcher:open-in-new-window");
     expect(lumine.application.openWindow).toHaveBeenCalledOnceWith({
       pathsToOpen: roots,
       newWindow: true,
@@ -91,12 +93,10 @@ describe("project-list native Launcher flow", () => {
     spyOn(lumine.window, "isSafeMode").and.returnValue(true);
     const { host: child } = await openChooser();
     const picker = child.getModel();
-    await picker.selectItemById("project-folder:this-window");
-    expect(picker.getSelectedItem().id).toBe("project-folder:this-window");
-    const result = await picker.confirmSelection();
+    const result = await picker.runAction("launcher:switch-project-in-this-window");
 
     expect(result.status).toBe("success");
-    expect(result.command).toBe("launcher:use-default-action");
+    expect(result.command).toBe("launcher:switch-project-in-this-window");
     expect(lumine.project.setState).toHaveBeenCalledOnceWith(roots);
     expect(lumine.application.openWindow).not.toHaveBeenCalled();
     expect(lumine.workspace.openEditorWindow).not.toHaveBeenCalled();
