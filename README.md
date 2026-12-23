@@ -4,7 +4,7 @@ Quick access and switching between projects.
 
 ## Features
 
-- **Project list**: browse and open projects saved in a `projects.json` config file.
+- **Project list**: choose **File > Projects > Add Project…** to save the current folders with a title and optional tags, then open them from Saved Projects.
 - **Directory scanning**: auto-discover subdirectories as projects with glob patterns.
 - **Glob paths**: wildcard patterns in `paths` expand to all matching directories at load time.
 - **Tags support**: organize and filter projects by tags; a `#tag` query targets tags explicitly.
@@ -22,6 +22,7 @@ To install `project-list` search for it in the Install pane of the Lumine settin
 Commands available in `lumine-workspace`:
 
 - `project-list:toggle`: toggle the project list,
+- `project-list:add-project`: save the project title, semicolon-separated folder paths and optional comma-separated tags,
 - `project-list:edit`: open the configuration file.
 
 Commands available in `.project-list`:

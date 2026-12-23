@@ -15,6 +15,54 @@ describe("project-list project paths", () => {
     await lumine.packages.deactivatePackage("project-list");
   });
 
+  it("adds a named project while retaining earlier settings and comments", async () => {
+    jasmine.attachToDOM(lumine.workspace.getElement());
+    const configPath = path.join(dir, "projects.json");
+    fs.writeFileSync(
+      configPath,
+      '[\n// keep this comment\n{"title":"Existing","paths":[],"devMode":true}\n]',
+    );
+    spyOn(list, "getConfigPath").and.returnValue(configPath);
+    spyOn(list, "updateView").and.resolveTo();
+    await lumine.commands.dispatch(lumine.workspace.getElement(), "project-list:add-project");
+    const dialog = lumine.workspace
+      .getModalPanels()
+      .find((panel) => panel.isVisible())
+      .getItem();
+    await dialog.setValues({ title: "Sample", paths: dir, tags: "test, example" });
+    dialog.confirm();
+    expect(require("@lumine-code/season").readFileSync(configPath)).toEqual([
+      { title: "Sample", paths: [dir], tags: ["test", "example"] },
+      { title: "Existing", paths: [], devMode: true },
+    ]);
+    expect(fs.readFileSync(configPath, "utf8")).toContain("keep this comment");
+    expect(list.updateView).toHaveBeenCalledWith(false);
+  });
+
+  it("keeps an unsaved project configuration intact", async () => {
+    jasmine.attachToDOM(lumine.workspace.getElement());
+    const configPath = path.join(dir, "projects.json");
+    fs.writeFileSync(configPath, "[]");
+    spyOn(list, "getConfigPath").and.returnValue(configPath);
+    const editor = await lumine.workspace.open(configPath);
+    try {
+      editor.setText("[ ]");
+      await lumine.commands.dispatch(lumine.workspace.getElement(), "project-list:add-project");
+      const dialog = lumine.workspace
+        .getModalPanels()
+        .find((panel) => panel.isVisible())
+        .getItem();
+      await dialog.setValues({ title: "Sample", paths: dir });
+      dialog.confirm();
+      expect(dialog.getStatus().type).toBe("error");
+      expect(editor.getText()).toBe("[ ]");
+      expect(fs.readFileSync(configPath, "utf8")).toBe("[]");
+      await dialog.destroy();
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it("recognizes a filesystem root as the current project", () => {
     const root = path.parse(dir).root;
     const item = list.prepareItem({ title: "Root", paths: [root] });

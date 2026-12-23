@@ -7,6 +7,12 @@
           "label": "Projects",
           "submenu": [
             {
+              "label": "Add Project…",
+              "command": "project-list:add-project",
+              "group": "saved",
+              "order": 20
+            },
+            {
               "label": "Saved Projects…",
               "command": "project-list:toggle",
               "group": "saved",
@@ -41,6 +47,10 @@
             {
               "label": "Open Saved Project…",
               "command": "project-list:toggle"
+            },
+            {
+              "label": "Add Project…",
+              "command": "project-list:add-project"
             },
             {
               "label": "Edit Project List",
