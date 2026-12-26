@@ -205,13 +205,16 @@ describe("project-list asynchronous load ownership", () => {
     const key = t.mock.method(list, "projectKey");
     tasks[0].deliver(["one-folder"]);
     await conditionPromise(() => tasks.length === 2);
-    const first = items.find((item) => item.title === "one-folder");
+    const first = key.mock.calls.find((call) => call.arguments[0]?.title === "one-folder")
+      .arguments[0];
+    assert.ok(!items.includes(first));
     tasks[1].deliver(["one-folder", "two-folder"]);
     await pending;
     assert.deepEqual(
       list.items.map((item) => item.title),
       ["First", "Second", "one-folder", "two-folder"],
     );
+    assert.equal(list.items[2], first);
     assert.equal(key.mock.calls.filter((call) => call.arguments[0] === first).length, 1);
     assert.equal(slice.mock.callCount(), 0);
   });
@@ -240,6 +243,86 @@ describe("project-list asynchronous load ownership", () => {
     assert.equal(items.length, 2 + roots.length * 2);
     for (const item of items.slice(2))
       assert.deepEqual(item.tags, [item.title === "shared" ? "first" : "later"]);
+  });
+
+  it("publishes complete roots independently while another scan is between patterns", async () => {
+    const roots = writeRoots(2);
+    const snapshots = [];
+    const publish = ({ items }) => snapshots.push(items.map((item) => item.title));
+    const first = list.loadProjects({ loadCache: false, shared: true, publish });
+    await conditionPromise(() => tasks.length === 2);
+    tasks[0].deliver(["one"]);
+    await conditionPromise(() => tasks.length === 3);
+    assert.deepEqual(snapshots, [["First", "Later"]]);
+    const joined = [];
+    const second = list.loadProjects({
+      loadCache: false,
+      shared: true,
+      publish: ({ items }) => joined.push(items.map((item) => item.title)),
+    });
+    assert.deepEqual(joined, snapshots);
+    tasks[1].deliver(["two"]);
+    await conditionPromise(() => tasks.length === 4);
+    tasks[3].deliver(["two", "other"]);
+    await conditionPromise(() => snapshots.length === 2);
+    assert.deepEqual(snapshots[1], ["First", "Later", "two", "other"]);
+    assert.deepEqual(joined, snapshots);
+    assert.deepEqual(list.items, []);
+    assert.equal(fs.existsSync(cachePath), false);
+    tasks[2].deliver(["one", "extra"]);
+    const [result, shared] = await Promise.all([first, second]);
+    assert.equal(result.items, shared.items);
+    assert.deepEqual(joined, snapshots);
+    assert.deepEqual(snapshots[2], ["First", "Later", "two", "other", "one", "extra"]);
+    assert.deepEqual(
+      result.items.slice(2).map(({ paths, tags }) => [paths[0], tags[0]]),
+      [
+        [path.join(roots[1], "two") + path.sep, "first"],
+        [path.join(roots[1], "other") + path.sep, "later"],
+        [path.join(roots[0], "one") + path.sep, "first"],
+        [path.join(roots[0], "extra") + path.sep, "later"],
+      ],
+    );
+  });
+
+  it("reconciles watcher startup without replacing a fresh scan or missing a config edit", async () => {
+    const loading = list.updateView(false);
+    await conditionPromise(() => tasks.length === 1);
+    const operation = list.activeOperation;
+    const readyDuringScan = list.reloadConfig(true);
+    assert.equal(list.activeOperation, operation);
+    await readyDuringScan;
+    tasks[0].deliver(["discovered"]);
+    await loading;
+    const readyAfterScan = list.reloadConfig(true);
+    assert.equal(list.activeOperation, null);
+    await readyAfterScan;
+    assert.equal(tasks.length, 1);
+    writeConfig("New configuration");
+    const replacement = list.reloadConfig(true);
+    await conditionPromise(() => tasks.length === 2);
+    tasks[1].deliver(["updated"]);
+    await replacement;
+    assert.deepEqual(
+      list.items.map((item) => item.title),
+      ["New configuration", "updated"],
+    );
+  });
+
+  it("drops an unfinished root if its last pattern fails", async () => {
+    writeRoots(1);
+    const pending = list.updateView(false);
+    await conditionPromise(() => tasks.length === 1);
+    tasks[0].deliver(["partial"]);
+    await conditionPromise(() => tasks.length === 2);
+    tasks[1].failNative(new Error("worker exited"));
+    const result = await pending;
+    assert.equal(result.status.type, "error");
+    assert.deepEqual(
+      result.items.map((item) => item.title),
+      ["First", "Later"],
+    );
+    assert.equal(fs.existsSync(cachePath), false);
   });
 
   it("publishes a large directory once with ordered, unique entries across batches", async () => {
