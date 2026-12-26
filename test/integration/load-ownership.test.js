@@ -29,14 +29,6 @@ describe("project-list asynchronous load ownership", () => {
     for (let turn = 0; turn < 30; turn++) await Promise.resolve();
   }
 
-  function deferred() {
-    let resolve;
-    const promise = new Promise((done) => {
-      resolve = done;
-    });
-    return { promise, resolve };
-  }
-
   beforeEach(async (t) => {
     list = (await lumine.packages.activatePackage("project-list")).mainModule.projectList;
     let watcher;
@@ -349,7 +341,7 @@ describe("project-list asynchronous load ownership", () => {
       const first = path.join(directory, "alias-first") + path.sep;
       const second = path.join(directory, "alias-second") + path.sep;
       const originalStat = fs.promises.stat;
-      const gate = deferred();
+      const gate = Promise.withResolvers();
       t.after(gate.resolve);
       t.mock.method(lumine.project, "getPaths", () => [active]);
       const sync = t.mock.method(fs, "statSync");
@@ -380,7 +372,7 @@ describe("project-list asynchronous load ownership", () => {
     });
 
     it("retires the index without waiting for a slow Windows identity lookup", async (t) => {
-      const gate = deferred();
+      const gate = Promise.withResolvers();
       t.after(gate.resolve);
       const active = path.join(directory, "active");
       t.mock.method(lumine.project, "getPaths", () => [active]);
@@ -618,7 +610,7 @@ describe("project-list asynchronous load ownership", () => {
 
   it("does not commit instance state after a cache broadcast outlives disposal", async () => {
     const committed = list.items;
-    const broadcast = deferred();
+    const broadcast = Promise.withResolvers();
     const mockResult = broadcast.promise;
     lumine.window.broadcast.mock.mockImplementation(() => mockResult);
     const pending = list.updateView(false);
