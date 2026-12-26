@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const path = require("path");
 const temp = require("@lumine-code/fs-temp").track();
@@ -40,9 +39,7 @@ describe("project-list project paths", () => {
       { title: "Existing", paths: [], devMode: true },
     ]);
     assert.ok(fs.readFileSync(configPath, "utf8").includes("keep this comment"));
-    assert.ok(
-      list.updateView.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [false])),
-    );
+    globalThis.assertCalledWith(list.updateView, false);
   });
 
   it("keeps an unsaved project configuration intact", async (t) => {

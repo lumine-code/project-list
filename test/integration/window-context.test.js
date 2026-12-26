@@ -31,7 +31,7 @@ describe("project pickers in editor windows", () => {
 
     await lumine.packages.deactivatePackage("project-list");
     await openPicker(extra);
-    assert.ok(list.windowLists.size === 0);
+    assert.equal(list.windowLists.size, 0);
   });
 
   it("publishes a cache update to every window while preserving each query", async (t) => {

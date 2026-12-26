@@ -91,7 +91,7 @@ describe("project-list asynchronous load ownership", () => {
     const observation = service.onDidChangeCurrentProject(changed);
     try {
       assert.equal(service.getCurrentProject(), null);
-      assert.ok(tasks.length === 0);
+      assert.equal(tasks.length, 0);
 
       const controller = new AbortController();
       const cancelled = service.ensureIndex({ signal: controller.signal });
@@ -107,13 +107,10 @@ describe("project-list asynchronous load ownership", () => {
       const project = await pending;
       assert.equal(project?.title, "Original");
       assert.equal(service.getCurrentProject(), project);
-      assert.deepEqual(
-        changed.mock.calls.map((call) => call.arguments),
-        [[project]],
-      );
+      assert.deepEqual(globalThis.callArgs(changed), [[project]]);
       assert.equal(await service.ensureIndex(), project);
       assert.equal(tasks.length, 1);
-      assert.ok(list.windowLists.size === 0);
+      assert.equal(list.windowLists.size, 0);
     } finally {
       observation.dispose();
     }
@@ -316,7 +313,7 @@ describe("project-list asynchronous load ownership", () => {
     await conditionPromise(() => tasks.length === 1);
     const operation = list.activeOperation;
     controller.abort();
-    assert.ok(operation.clients.size === 0);
+    assert.equal(operation.clients.size, 0);
     assert.equal(operation.controller.signal.aborted, true);
     tasks[0].deliver(["late-folder"]);
     await assert.doesNotReject(pending);

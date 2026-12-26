@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const path = require("path");
 const temp = require("@lumine-code/fs-temp").track();
@@ -36,10 +35,10 @@ describe("project-list cache synchronization", () => {
 
     await list.saveCache();
 
-    assert.ok(
-      lumine.window.broadcast.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, ["project-list:cache-updated", list.cacheFingerprint]),
-      ),
+    globalThis.assertCalledWith(
+      lumine.window.broadcast,
+      "project-list:cache-updated",
+      list.cacheFingerprint,
     );
   });
 

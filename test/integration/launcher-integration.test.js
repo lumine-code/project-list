@@ -80,20 +80,17 @@ describe("project-list native Launcher flow", () => {
 
     assert.equal(result.status, "success");
     assert.equal(result.command, "launcher:open-in-new-window");
-    assert.deepEqual(
-      lumine.application.openWindow.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(lumine.application.openWindow), [
       [
-        [
-          {
-            pathsToOpen: roots,
-            newWindow: true,
-            reuseEmptyWindow: false,
-            devMode: true,
-            safeMode: true,
-          },
-        ],
+        {
+          pathsToOpen: roots,
+          newWindow: true,
+          reuseEmptyWindow: false,
+          devMode: true,
+          safeMode: true,
+        },
       ],
-    );
+    ]);
     assert.equal(lumine.project.setState.mock.callCount(), 0);
     assert.equal(lumine.workspace.openEditorWindow.mock.callCount(), 0);
     assert.equal(child.isDestroyed(), true);
@@ -110,10 +107,7 @@ describe("project-list native Launcher flow", () => {
 
     assert.equal(result.status, "success");
     assert.equal(result.command, "launcher:switch-project-in-this-window");
-    assert.deepEqual(
-      lumine.project.setState.mock.calls.map((call) => call.arguments),
-      [[roots]],
-    );
+    assert.deepEqual(globalThis.callArgs(lumine.project.setState), [[roots]]);
     assert.equal(lumine.application.openWindow.mock.callCount(), 0);
     assert.equal(lumine.workspace.openEditorWindow.mock.callCount(), 0);
     assert.equal(child.isDestroyed(), true);

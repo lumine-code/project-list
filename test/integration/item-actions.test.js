@@ -40,10 +40,7 @@ describe("project-list item actions", () => {
 
     const rebuild = t.mock.method(list, "updateView", async () => {});
     await list.selectList.runAction("project-list:refresh");
-    assert.deepEqual(
-      rebuild.mock.calls.map((call) => call.arguments),
-      [[false]],
-    );
+    assert.deepEqual(globalThis.callArgs(rebuild), [[false]]);
   });
 
   it("describes its declared actions through the command registry and keymap", async () => {
@@ -104,10 +101,7 @@ describe("project-list item actions", () => {
 
       await list.selectList.runAction("project-list:edit");
 
-      assert.deepEqual(
-        open.mock.calls.map((call) => call.arguments),
-        [[list.getConfigPath()]],
-      );
+      assert.deepEqual(globalThis.callArgs(open), [[list.getConfigPath()]]);
       assert.equal(list.selectListHost.isVisible(), keepOpen);
     });
   }
@@ -131,9 +125,7 @@ describe("project-list item actions", () => {
     const spy = t.mock.method(list, "performAction", () => true);
     await list.selectList.runAction("project-list:add-to-project");
 
-    assert.ok(
-      spy.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [item, "add-to-project"])),
-    );
+    globalThis.assertCalledWith(spy, item, "add-to-project");
     assert.equal(list.selectListHost.isVisible(), false);
   });
 
@@ -151,11 +143,7 @@ describe("project-list item actions", () => {
 
       list.performAction(list.selectedItem, "open-in-this-window");
 
-      assert.ok(
-        lumine.project.setState.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [[__dirname]]),
-        ),
-      );
+      globalThis.assertCalledWith(lumine.project.setState, [__dirname]);
       assert.equal(lumine.application.openWindow.mock.callCount(), 0);
       assert.equal(lumine.window.close.mock.callCount(), 0);
     });
@@ -226,17 +214,14 @@ describe("project-list item actions", () => {
       lumine.keymaps.handleKeyboardEvent(event);
 
       await conditionPromise(() => choose.mock.callCount() === 1);
-      assert.deepEqual(
-        choose.mock.calls.map((call) => call.arguments),
+      assert.deepEqual(globalThis.callArgs(choose), [
         [
-          [
-            {
-              pane: lumine.workspace.getMainWindow().getEditorContainer().getActivePane(),
-              project: { paths: [__dirname] },
-            },
-          ],
+          {
+            pane: lumine.workspace.getMainWindow().getEditorContainer().getActivePane(),
+            project: { paths: [__dirname] },
+          },
         ],
-      );
+      ]);
       assert.equal(lumine.project.setState.mock.callCount(), 0);
       assert.equal(lumine.application.openWindow.mock.callCount(), 0);
     });
@@ -260,11 +245,7 @@ describe("project-list item actions", () => {
 
       assert.equal(lumine.project.setState.mock.callCount(), 0);
       const expected = { pathsToOpen: [__dirname], errs: [], safeMode: true, newWindow: true };
-      assert.ok(
-        lumine.application.openWindow.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [expected]),
-        ),
-      );
+      globalThis.assertCalledWith(lumine.application.openWindow, expected);
       assert.equal(lumine.window.close.mock.callCount(), 0);
     });
 
@@ -281,11 +262,7 @@ describe("project-list item actions", () => {
           ),
           true,
         );
-        assert.ok(
-          lumine.project.setState.mock.calls.some((call) =>
-            isDeepStrictEqual(call.arguments, [[__dirname]]),
-          ),
-        );
+        globalThis.assertCalledWith(lumine.project.setState, [__dirname]);
         assert.equal(lumine.application.openWindow.mock.callCount(), 0);
         assert.equal(lumine.window.close.mock.callCount(), 0);
       });
@@ -305,13 +282,10 @@ describe("project-list item actions", () => {
       );
       assert.equal(lumine.project.setState.mock.callCount(), 0);
       assert.equal(lumine.application.openWindow.mock.callCount(), 0);
-      assert.ok(
-        lumine.notifications.addError.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [
-            "Project directory is unavailable",
-            { detail: missing, detailCollapsed: false },
-          ]),
-        ),
+      globalThis.assertCalledWith(
+        lumine.notifications.addError,
+        "Project directory is unavailable",
+        { detail: missing, detailCollapsed: false },
       );
     });
 
@@ -322,11 +296,7 @@ describe("project-list item actions", () => {
       assert.deepEqual(item.paths, [root]);
       assert.deepEqual(await list.expandGlobPaths([root]), [root]);
       await list.performAction(item, "open-in-this-window");
-      assert.ok(
-        lumine.project.setState.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [[root]]),
-        ),
-      );
+      globalThis.assertCalledWith(lumine.project.setState, [root]);
     });
 
     it("accepts a directory link without a trailing separator", async () => {
@@ -338,11 +308,7 @@ describe("project-list item actions", () => {
 
       await list.performAction({ title: "Link", paths: [link] }, "open-in-this-window");
 
-      assert.ok(
-        lumine.project.setState.mock.calls.some((call) =>
-          isDeepStrictEqual(call.arguments, [[link]]),
-        ),
-      );
+      globalThis.assertCalledWith(lumine.project.setState, [link]);
     });
 
     it("reports filesystem access failures without starting a switch", (t) => {
