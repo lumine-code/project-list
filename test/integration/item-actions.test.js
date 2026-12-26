@@ -47,7 +47,6 @@ describe("project-list item actions", () => {
   });
 
   it("describes its declared actions through the command registry and keymap", async () => {
-    list.selectListHost.getPanel();
     const item = {
       title: "Selected",
       paths: [__dirname],
@@ -55,11 +54,14 @@ describe("project-list item actions", () => {
     };
     list.restart = false;
     list.items = [item];
-    await list.selectList.setItems([item]);
+    await list.selectListHost.show();
+    await list.selectList.setItems([item], { selection: { mode: "first" } });
+    assert.equal(list.selectList.getSelectedItem(), item);
     const actions = list.selectList.getAvailableActions();
     const byCommand = new Map(actions.map((action) => [action.command, action]));
 
     const here = byCommand.get("project-list:open-in-this-window");
+    assert.ok(here, "The selected project must expose the current-window action");
     assert.equal(here.name, "Open In This Window");
     assert.equal(
       here.description,
