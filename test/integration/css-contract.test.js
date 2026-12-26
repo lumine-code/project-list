@@ -1,10 +1,12 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 
 describe("Project metadata CSS roles", () => {
   it("keeps tags readable with an independently chosen syntax palette", () => {
     const stylesheet = lumine.styles.addStyleSheet(
-      fs.readFileSync(path.join(__dirname, "../styles/main.css"), "utf8"),
+      fs.readFileSync(path.join(__dirname, "../../styles/main.css"), "utf8"),
       { priority: 1000 },
     );
     try {
@@ -15,10 +17,10 @@ describe("Project metadata CSS roles", () => {
       list.style.setProperty("--text-color-subtle", "rgb(80, 90, 100)");
       list.style.setProperty("--syntax-color-constant", "rgb(255, 255, 255)");
       list.innerHTML = '<span class="tag">Work</span>';
-      jasmine.attachToDOM(list);
+      globalThis.attachToDOM(list);
       const tag = getComputedStyle(list.firstElementChild);
-      expect(tag.color).toBe("rgb(40, 50, 60)");
-      expect(tag.borderTopColor).toBe("rgb(40, 50, 60)");
+      assert.equal(tag.color, "rgb(40, 50, 60)");
+      assert.equal(tag.borderTopColor, "rgb(40, 50, 60)");
     } finally {
       stylesheet.dispose();
     }

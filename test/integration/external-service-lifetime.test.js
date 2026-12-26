@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Project list external opener service ownership", () => {
   let main, leases;
 
@@ -21,16 +23,16 @@ describe("Project list external opener service ownership", () => {
   it("keeps the current opener when an older hub edge is withdrawn", () => {
     const first = provide();
     const current = provide();
-    expect(main.projectList.openExternalService).toBe(current.service);
+    assert.equal(main.projectList.openExternalService, current.service);
     first.lease.dispose();
-    expect(main.projectList.openExternalService).toBe(current.service);
+    assert.equal(main.projectList.openExternalService, current.service);
   });
 
   it("falls back to a remaining opener when the newest hub edge is withdrawn", () => {
     const first = provide();
     const current = provide();
     current.lease.dispose();
-    expect(main.projectList.openExternalService).toBe(first.service);
+    assert.equal(main.projectList.openExternalService, first.service);
   });
 
   it("does not clear a replacement activation from a retained old consumer lease", async () => {
@@ -39,6 +41,6 @@ describe("Project list external opener service ownership", () => {
     main = (await lumine.packages.activatePackage("project-list")).mainModule;
     const current = provide();
     previous.dispose();
-    expect(main.projectList.openExternalService).toBe(current.service);
+    assert.equal(main.projectList.openExternalService, current.service);
   });
 });

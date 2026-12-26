@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const { Icon } = require("lumine");
 
@@ -5,7 +7,7 @@ describe("project-list item rendering", () => {
   let list, iconRegistration;
 
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     const main = (await lumine.packages.activatePackage("project-list")).mainModule;
     list = main.projectList;
     list.ensureSelectList();
@@ -27,7 +29,7 @@ describe("project-list item rendering", () => {
 
   it("routes project paths through the shared icon registry", () => {
     const line = list.selectList.getElement().querySelector(".secondary-line");
-    expect(line).toHaveClass("icon-file-directory");
+    assert.ok(line.classList.contains("icon-file-directory"));
 
     iconRegistration = lumine.icons.addProvider(
       {
@@ -40,6 +42,6 @@ describe("project-list item rendering", () => {
       },
       { priority: 100 },
     );
-    expect(line).toHaveClass("icon-flame");
+    assert.ok(line.classList.contains("icon-flame"));
   });
 });

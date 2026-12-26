@@ -1,8 +1,10 @@
+const { describe, beforeEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const temp = require("@lumine-code/fs-temp").track();
 
-const scanHandler = require("../lib/scan");
+const scanHandler = require("../../lib/scan");
 
 function buildFixture() {
   const dir = fs.realpathSync.native(temp.mkdirSync("project-list-scan-"));
@@ -39,30 +41,30 @@ describe("project-list scan handler", () => {
   it("lists the directories one level down", () => {
     const entries = run(dir, "*/").sort();
 
-    expect(entries).toEqual(["alpha", "beta"]);
+    assert.deepEqual(entries, ["alpha", "beta"]);
   });
 
   it("never lists files", () => {
     const entries = run(dir, "*");
 
-    expect(entries).not.toContain("loose.txt");
+    assert.ok(!entries.includes("loose.txt"));
   });
 
   it("returns entries without a trailing separator", () => {
     for (const entry of run(dir, "*/")) {
-      expect(entry).not.toMatch(/[\\/]$/);
+      assert.doesNotMatch(entry, /[\\/]$/);
     }
   });
 
   it("follows a deeper pattern", () => {
-    expect(run(dir, "beta/*/")).toEqual(["beta/nested"]);
+    assert.deepEqual(run(dir, "beta/*/"), ["beta/nested"]);
   });
 
   it("does not expand matched directories recursively", () => {
-    expect(run(dir, "bet?")).toEqual(["beta"]);
+    assert.deepEqual(run(dir, "bet?"), ["beta"]);
   });
 
   it("returns nothing when the pattern matches no directory", () => {
-    expect(run(dir, "gamma/*/")).toEqual([]);
+    assert.deepEqual(run(dir, "gamma/*/"), []);
   });
 });

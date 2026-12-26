@@ -1,16 +1,17 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
 describe("Project List distinct scans on one configured root", () => {
   let list, directory, temporary;
-  beforeEach(async () => {
-    jasmine.useRealClock();
+  beforeEach(async (t) => {
     for (const method of ["openExternal", "openPath", "showItemInFolder", "openApplication"])
-      spyOn(lumine.shell, method).and.resolveTo();
-    spyOn(lumine.application, "openWindow").and.resolveTo();
-    spyOn(lumine.clipboard, "write");
-    jasmine.attachToDOM(lumine.workspace.getElement());
+      t.mock.method(lumine.shell, method, async () => {});
+    t.mock.method(lumine.application, "openWindow", async () => {});
+    t.mock.method(lumine.clipboard, "write", () => {});
+    globalThis.attachToDOM(lumine.workspace.getElement());
     temporary = fs.realpathSync.native(os.tmpdir());
     directory = fs.realpathSync.native(
       fs.mkdtempSync(path.join(temporary, "project-scans-owned-")),
@@ -51,17 +52,17 @@ describe("Project List distinct scans on one configured root", () => {
       { title: "Alpha group", paths: [directory], scan: "alpha-*" },
       { title: "Beta group", paths: [directory], scan: "beta-*" },
     ]);
-    expect(titles).toEqual(["Alpha group", "Beta group", "alpha-one", "beta-one"]);
+    assert.deepEqual(titles, ["Alpha group", "Beta group", "alpha-one", "beta-one"]);
   });
   it("retains an ordinary array of scan patterns on a single entry", async () => {
     const titles = await show([{ title: "Both", paths: [directory], scan: ["alpha-*", "beta-*"] }]);
-    expect(titles).toEqual(["Both", "alpha-one", "beta-one"]);
+    assert.deepEqual(titles, ["Both", "alpha-one", "beta-one"]);
   });
   it("keeps overlapping scans unique on the same root", async () => {
     const titles = await show([
       { title: "All projects", paths: [directory], scan: "*" },
       { title: "Beta group", paths: [directory], scan: "beta-*" },
     ]);
-    expect(titles).toEqual(["All projects", "Beta group", "alpha-one", "beta-one"]);
+    assert.deepEqual(titles, ["All projects", "Beta group", "alpha-one", "beta-one"]);
   });
 });

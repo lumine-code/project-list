@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const temp = require("@lumine-code/fs-temp").track();
@@ -29,10 +31,10 @@ describe("project-list structural and root identity", () => {
 
   it("keeps delimiter-containing title/root tuples distinct in the actual select list", async () => {
     const [ordinary, multiline] = entries();
-    expect(list.projectKey(ordinary)).not.toBe(list.projectKey(multiline));
+    assert.notEqual(list.projectKey(ordinary), list.projectKey(multiline));
     const model = list.ensureSelectList().getModel();
-    await expectAsync(model.setItems([ordinary, multiline])).toBeResolved();
-    expect(model.getItems().length).toBe(2);
+    await assert.doesNotReject(model.setItems([ordinary, multiline]));
+    assert.equal(model.getItems().length, 2);
   });
 
   it("preserves selection when a scan returns new objects with the same literal tuple", async () => {
@@ -43,35 +45,39 @@ describe("project-list structural and root identity", () => {
     const selectedId = list.projectKey(model.getSelectedItem());
     const refreshed = entries();
     await model.setItems(refreshed);
-    expect(model.getSelectedItem()).toBe(refreshed[1]);
-    expect(list.projectKey(model.getSelectedItem())).toBe(selectedId);
+    assert.equal(model.getSelectedItem(), refreshed[1]);
+    assert.equal(list.projectKey(model.getSelectedItem()), selectedId);
   });
 
-  it("retains ordered path identity and null identity without conflating matching root sets", () => {
+  it("retains ordered path identity and null identity without conflating matching root sets", (testContext) => {
     const first = list.prepareItem({
       title: 'Quotes " and tabs\t',
       paths: [firstPath, secondPath],
     });
     const reordered = list.prepareItem({ title: first.title, paths: [secondPath, firstPath] });
-    expect(list.projectKey(first)).not.toBe(list.projectKey(reordered));
-    expect(
+    assert.notEqual(list.projectKey(first), list.projectKey(reordered));
+    assert.equal(
       list.projectKey(list.prepareItem({ title: first.title, paths: first.paths.slice() })),
-    ).toBe(list.projectKey(first));
-    expect(list.projectKey(null)).toBeNull();
+      list.projectKey(first),
+    );
+    assert.equal(list.projectKey(null), null);
     list.items = [first];
-    spyOn(lumine.project, "getPaths").and.returnValue([secondPath, firstPath]);
-    expect(list.findCurrentProject()).toBe(first);
+    const getPathsResult = [secondPath, firstPath];
+    testContext.mock.method(lumine.project, "getPaths", () => getPathsResult);
+    assert.equal(list.findCurrentProject(), first);
   });
 
-  it("does not drop a configured missing root when matching current folders", () => {
+  it("does not drop a configured missing root when matching current folders", (testContext) => {
     const missing = path.join(directory, "missing");
     const item = list.prepareItem({ title: "Complete set", paths: [firstPath, missing] });
     list.items = [item];
-    const paths = spyOn(lumine.project, "getPaths").and.returnValue([firstPath]);
-    expect(list.findCurrentProject()).toBeNull();
-    paths.and.returnValue([missing, firstPath]);
-    expect(list.findCurrentProject()).toBe(item);
-    expect(item.paths).toEqual([firstPath + path.sep, missing + path.sep]);
+    const getPathsResult2 = [firstPath];
+    const paths = testContext.mock.method(lumine.project, "getPaths", () => getPathsResult2);
+    assert.equal(list.findCurrentProject(), null);
+    const mockResult = [missing, firstPath];
+    paths.mock.mockImplementation(() => mockResult);
+    assert.equal(list.findCurrentProject(), item);
+    assert.deepEqual(item.paths, [firstPath + path.sep, missing + path.sep]);
   });
 
   if (process.platform === "win32") {
@@ -81,26 +87,27 @@ describe("project-list structural and root identity", () => {
       const configured = current.toUpperCase();
       const before = fs.statSync(current, { bigint: true });
       const after = fs.statSync(configured, { bigint: true });
-      expect(before.dev).toBe(after.dev);
-      expect(before.ino).toBe(after.ino);
+      assert.equal(before.dev, after.dev);
+      assert.equal(before.ino, after.ino);
       const item = list.prepareItem({ title: "Native identity", paths: [configured] });
       list.items = [item];
-      expect(list.findCurrentProject()).toBe(item);
+      assert.equal(list.findCurrentProject(), item);
     });
 
-    it("deduplicates existing Windows aliases without changing the stored tuple", () => {
+    it("deduplicates existing Windows aliases without changing the stored tuple", (testContext) => {
       const configured = firstPath.toUpperCase();
       const item = list.prepareItem({ title: "Alias roots", paths: [firstPath, configured] });
       list.items = [item];
-      spyOn(lumine.project, "getPaths").and.returnValue([firstPath]);
-      expect(list.findCurrentProject()).toBe(item);
-      expect(item.paths).toEqual([firstPath + path.sep, configured + path.sep]);
+      const getPathsResult3 = [firstPath];
+      testContext.mock.method(lumine.project, "getPaths", () => getPathsResult3);
+      assert.equal(list.findCurrentProject(), item);
+      assert.deepEqual(item.paths, [firstPath + path.sep, configured + path.sep]);
     });
 
-    it("keeps distinct filesystem identities distinct even if native string relativity folds their case", () => {
+    it("keeps distinct filesystem identities distinct even if native string relativity folds their case", (testContext) => {
       const configured = firstPath.toUpperCase();
       const originalStat = fs.statSync.bind(fs);
-      spyOn(fs, "statSync").and.callFake((target, options) => {
+      testContext.mock.method(fs, "statSync", (target, options) => {
         const stat = originalStat(target, options);
         if (target === configured + path.sep) {
           return { isDirectory: () => true, dev: stat.dev, ino: stat.ino + 1n };
@@ -109,21 +116,24 @@ describe("project-list structural and root identity", () => {
       });
       const item = list.prepareItem({ title: "Distinct identities", paths: [configured] });
       list.items = [item];
-      spyOn(lumine.project, "getPaths").and.returnValue([firstPath]);
-      expect(list.findCurrentProject()).toBeNull();
+      const getPathsResult4 = [firstPath];
+      testContext.mock.method(lumine.project, "getPaths", () => getPathsResult4);
+      assert.equal(list.findCurrentProject(), null);
     });
 
-    it("uses exact spelling for missing Windows roots rather than folding unknown identities", () => {
+    it("uses exact spelling for missing Windows roots rather than folding unknown identities", (testContext) => {
       const missing = path.join(directory, "missing");
       const item = list.prepareItem({ title: "Unknown identity", paths: [missing.toUpperCase()] });
       list.items = [item];
-      const roots = spyOn(lumine.project, "getPaths").and.returnValue([missing]);
-      expect(list.findCurrentProject()).toBeNull();
-      roots.and.returnValue([missing.toUpperCase()]);
-      expect(list.findCurrentProject()).toBe(item);
+      const getPathsResult5 = [missing];
+      const roots = testContext.mock.method(lumine.project, "getPaths", () => getPathsResult5);
+      assert.equal(list.findCurrentProject(), null);
+      const mockResult2 = [missing.toUpperCase()];
+      roots.mock.mockImplementation(() => mockResult2);
+      assert.equal(list.findCurrentProject(), item);
     });
   } else {
-    it("preserves distinct existing POSIX roots on the host filesystem", () => {
+    it("preserves distinct existing POSIX roots on the host filesystem", (testContext) => {
       const lower = path.join(directory, "case");
       fs.mkdirSync(lower);
       // Default macOS volumes alias case-only spellings. Keep two actual
@@ -135,10 +145,12 @@ describe("project-list structural and root identity", () => {
       fs.mkdirSync(upper);
       const item = list.prepareItem({ title: "Uppercase", paths: [upper] });
       list.items = [item];
-      const roots = spyOn(lumine.project, "getPaths").and.returnValue([lower]);
-      expect(list.findCurrentProject()).toBeNull();
-      roots.and.returnValue([upper]);
-      expect(list.findCurrentProject()).toBe(item);
+      const getPathsResult6 = [lower];
+      const roots = testContext.mock.method(lumine.project, "getPaths", () => getPathsResult6);
+      assert.equal(list.findCurrentProject(), null);
+      const mockResult3 = [upper];
+      roots.mock.mockImplementation(() => mockResult3);
+      assert.equal(list.findCurrentProject(), item);
     });
   }
 });

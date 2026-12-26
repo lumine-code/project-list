@@ -1,7 +1,11 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const path = require("path");
 const temp = require("@lumine-code/fs-temp").track();
 const { Disposable, Task } = require("lumine");
+const originalTaskOnce = Task.once;
 
 describe("project-list asynchronous load ownership", () => {
   let list, directory, configPath, cachePath, tasks, service, serviceConnection;
@@ -22,15 +26,16 @@ describe("project-list asynchronous load ownership", () => {
     return { promise, resolve };
   }
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     list = (await lumine.packages.activatePackage("project-list")).mainModule.projectList;
     let watcher;
     await conditionPromise(() => {
       watcher = [...list.disposables.disposables].find((resource) => resource.ready?.then);
       return watcher;
     });
+    const initialReload = t.mock.method(list, "clearCache");
     await watcher.ready;
-    advanceClock(100);
+    await conditionPromise(() => initialReload.mock.callCount() > 0);
     await flush();
 
     directory = fs.realpathSync.native(temp.mkdirSync("project-list-owned-"));
@@ -38,12 +43,14 @@ describe("project-list asynchronous load ownership", () => {
     cachePath = path.join(directory, "cache", "projects.json");
     writeConfig("Original");
     list.configPath = configPath;
-    spyOn(list, "getCacheDirectoryPath").and.returnValue(path.dirname(cachePath));
-    spyOn(list, "getCachePath").and.returnValue(cachePath);
-    spyOn(lumine.window, "broadcast").and.resolveTo();
+    const getCacheDirectoryPathResult = path.dirname(cachePath);
+    t.mock.method(list, "getCacheDirectoryPath", () => getCacheDirectoryPathResult);
+    const getCachePathResult = cachePath;
+    t.mock.method(list, "getCachePath", () => getCachePathResult);
+    t.mock.method(lumine.window, "broadcast", async () => {});
     lumine.config.set("project-list.checkExists", false);
     tasks = [];
-    spyOn(Task, "once").and.callFake(() => {
+    t.mock.method(Task, "once", () => {
       const callbacks = new Map();
       const task = {
         on(name, callback) {
@@ -51,7 +58,7 @@ describe("project-list asynchronous load ownership", () => {
           if (name === "project-list:entries") task.queuedEntries = callback;
           return new Disposable(() => callbacks.delete(name));
         },
-        terminate: jasmine.createSpy("terminate").and.returnValue(true),
+        terminate: t.mock.fn(() => true),
         deliver(entries) {
           task.queuedEntries(entries);
           callbacks.get("task:completed")?.();
@@ -78,32 +85,35 @@ describe("project-list asynchronous load ownership", () => {
     }
   });
 
-  it("prepares the current project through the service without opening a picker", async () => {
+  it("prepares the current project through the service without opening a picker", async (t) => {
     lumine.project.setPaths([directory]);
-    const changed = jasmine.createSpy("current project changed");
+    const changed = t.mock.fn();
     const observation = service.onDidChangeCurrentProject(changed);
     try {
-      expect(service.getCurrentProject()).toBeNull();
-      expect(tasks.length).toBe(0);
+      assert.equal(service.getCurrentProject(), null);
+      assert.ok(tasks.length === 0);
 
       const controller = new AbortController();
       const cancelled = service.ensureIndex({ signal: controller.signal });
       await conditionPromise(() => tasks.length === 1);
       const operation = list.activeOperation;
       const pending = service.ensureIndex();
-      expect(operation.clients.size).toBe(2);
+      assert.equal(operation.clients.size, 2);
       controller.abort();
-      expect(await cancelled).toBeUndefined();
-      expect(operation.controller.signal.aborted).toBe(false);
+      assert.equal(await cancelled, undefined);
+      assert.equal(operation.controller.signal.aborted, false);
 
       tasks[0].deliver([]);
       const project = await pending;
-      expect(project?.title).toBe("Original");
-      expect(service.getCurrentProject()).toBe(project);
-      expect(changed).toHaveBeenCalledOnceWith(project);
-      expect(await service.ensureIndex()).toBe(project);
-      expect(tasks.length).toBe(1);
-      expect(list.windowLists.size).toBe(0);
+      assert.equal(project?.title, "Original");
+      assert.equal(service.getCurrentProject(), project);
+      assert.deepEqual(
+        changed.mock.calls.map((call) => call.arguments),
+        [[project]],
+      );
+      assert.equal(await service.ensureIndex(), project);
+      assert.equal(tasks.length, 1);
+      assert.ok(list.windowLists.size === 0);
     } finally {
       observation.dispose();
     }
@@ -114,15 +124,15 @@ describe("project-list asynchronous load ownership", () => {
     await conditionPromise(() => tasks.length === 1);
     const operation = list.activeOperation;
     const pending = service.ensureIndex();
-    expect(list.activeOperation).toBe(operation);
-    expect(operation.clients.size).toBe(2);
+    assert.equal(list.activeOperation, operation);
+    assert.equal(operation.clients.size, 2);
 
     await lumine.packages.deactivatePackage("project-list");
-    expect(await pending).toBeUndefined();
-    expect(await service.ensureIndex()).toBeUndefined();
+    assert.equal(await pending, undefined);
+    assert.equal(await service.ensureIndex(), undefined);
     await refresh;
-    expect(tasks.length).toBe(1);
-    expect(tasks[0].terminate).toHaveBeenCalledTimes(1);
+    assert.equal(tasks.length, 1);
+    assert.equal(tasks[0].terminate.mock.callCount(), 1);
   });
 
   it("settles and stops a scan on deactivation without changing cache or committed entries", async () => {
@@ -131,12 +141,12 @@ describe("project-list asynchronous load ownership", () => {
     await conditionPromise(() => tasks.length === 1);
     await lumine.packages.deactivatePackage("project-list");
     tasks[0].deliver(["late-folder"]);
-    await expectAsync(pending).toBeResolved();
+    await assert.doesNotReject(pending);
 
-    expect(list.items).toBe(committed);
-    expect(tasks[0].terminate).toHaveBeenCalled();
-    expect(fs.existsSync(cachePath)).toBe(false);
-    expect(lumine.window.broadcast).not.toHaveBeenCalled();
+    assert.equal(list.items, committed);
+    assert.ok(tasks[0].terminate.mock.callCount() > 0);
+    assert.equal(fs.existsSync(cachePath), false);
+    assert.equal(lumine.window.broadcast.mock.callCount(), 0);
   });
 
   it("keeps a newer refresh and ignores the previous worker's queued result", async () => {
@@ -146,21 +156,24 @@ describe("project-list asynchronous load ownership", () => {
     list.clearCache();
     const second = list.updateView(false);
     await flush();
-    expect(tasks.length).toBe(2);
+    assert.equal(tasks.length, 2);
     if (tasks[1]) tasks[1].deliver(["new-folder"]);
     else tasks[0].deliver(["old-folder"]);
     await second;
     tasks[0].deliver(["late-old-folder"]);
     await first;
 
-    expect(list.items.map((item) => item.title)).toEqual(["Newest", "new-folder"]);
-    expect(JSON.parse(fs.readFileSync(cachePath, "utf8")).items.map((item) => item.title)).toEqual([
-      "Newest",
-      "new-folder",
-    ]);
+    assert.deepEqual(
+      list.items.map((item) => item.title),
+      ["Newest", "new-folder"],
+    );
+    assert.deepEqual(
+      JSON.parse(fs.readFileSync(cachePath, "utf8")).items.map((item) => item.title),
+      ["Newest", "new-folder"],
+    );
   });
 
-  it("shares scan keys across workers without copying progress for title-only consumers", async () => {
+  it("shares scan keys across workers without copying progress for title-only consumers", async (t) => {
     fs.writeFileSync(
       configPath,
       JSON.stringify([
@@ -171,21 +184,24 @@ describe("project-list asynchronous load ownership", () => {
     const pending = service.ensureIndex();
     await conditionPromise(() => tasks.length === 1);
     const items = list.activeOperation.items;
-    const slice = spyOn(items, "slice").and.callThrough();
-    const key = spyOn(list, "projectKey").and.callThrough();
+    // MockTracker.method rejects arrays. Observe only this operation's array.
+    const slice = t.mock.fn(items.slice);
+    Object.defineProperty(items, "slice", { configurable: true, value: slice });
+    t.after(() => {
+      delete items.slice;
+    });
+    const key = t.mock.method(list, "projectKey");
     tasks[0].deliver(["one-folder"]);
     await conditionPromise(() => tasks.length === 2);
     const first = items.find((item) => item.title === "one-folder");
     tasks[1].deliver(["one-folder", "two-folder"]);
     await pending;
-    expect(list.items.map((item) => item.title)).toEqual([
-      "First",
-      "Second",
-      "one-folder",
-      "two-folder",
-    ]);
-    expect(key.calls.allArgs().filter(([item]) => item === first)).toHaveSize(1);
-    expect(slice).not.toHaveBeenCalled();
+    assert.deepEqual(
+      list.items.map((item) => item.title),
+      ["First", "Second", "one-folder", "two-folder"],
+    );
+    assert.equal(key.mock.calls.filter((call) => call.arguments[0] === first).length, 1);
+    assert.equal(slice.mock.callCount(), 0);
   });
 
   it("does not expose partial worker data as the committed cache", async () => {
@@ -193,11 +209,14 @@ describe("project-list asynchronous load ownership", () => {
     const pending = list.updateView(false);
     await conditionPromise(() => tasks.length === 1);
 
-    expect(list.items).toBe(committed);
-    expect(fs.existsSync(cachePath)).toBe(false);
+    assert.equal(list.items, committed);
+    assert.equal(fs.existsSync(cachePath), false);
     tasks[0].deliver(["ready-folder"]);
     await pending;
-    expect(list.items.map((item) => item.title)).toEqual(["Original", "ready-folder"]);
+    assert.deepEqual(
+      list.items.map((item) => item.title),
+      ["Original", "ready-folder"],
+    );
   });
 
   for (const withEntries of [false, true]) {
@@ -209,7 +228,10 @@ describe("project-list asynchronous load ownership", () => {
       const error = new Error("Project scan worker exited unexpectedly");
       if (withEntries) {
         task.queuedEntries(["incomplete"]);
-        expect(operation.items.map(({ title }) => title)).toEqual(["Original"]);
+        assert.deepEqual(
+          operation.items.map(({ title }) => title),
+          ["Original"],
+        );
       }
       task.failNative(error);
       if (operation.tasks.has(task))
@@ -217,16 +239,19 @@ describe("project-list asynchronous load ownership", () => {
       const publication = await pending;
       task.deliver(["late"]);
 
-      expect(publication.status).toEqual({
+      assert.deepEqual(publication.status, {
         type: "error",
         message: `buildCache: ${error}`,
         sticky: true,
       });
-      expect(list.items.map(({ title }) => title)).toEqual(["Original"]);
-      expect(list.activeOperation).toBeNull();
-      expect(task.terminate).toHaveBeenCalledTimes(1);
-      expect(fs.existsSync(cachePath)).toBe(false);
-      expect(lumine.window.broadcast).not.toHaveBeenCalled();
+      assert.deepEqual(
+        list.items.map(({ title }) => title),
+        ["Original"],
+      );
+      assert.equal(list.activeOperation, null);
+      assert.equal(task.terminate.mock.callCount(), 1);
+      assert.equal(fs.existsSync(cachePath), false);
+      assert.equal(lumine.window.broadcast.mock.callCount(), 0);
     });
   }
 
@@ -239,15 +264,18 @@ describe("project-list asynchronous load ownership", () => {
     lumine.project.setPaths([currentRoot]);
     await flush();
     const current = list.activeLoad;
-    expect(tasks.length).toBe(2);
+    assert.equal(tasks.length, 2);
     if (tasks[1]) tasks[1].deliver(["current"]);
     else tasks[0].deliver(["outdated"]);
     await current;
     tasks[0].deliver(["late-outdated"]);
     await pending;
 
-    expect(list.getCurrentProject()?.title).toBe("current");
-    expect(list.items.some((item) => item.title.includes("outdated"))).toBe(false);
+    assert.equal(list.getCurrentProject()?.title, "current");
+    assert.equal(
+      list.items.some((item) => item.title.includes("outdated")),
+      false,
+    );
   });
 
   it("shares a modal scan while retaining the second caller after the first closes", async () => {
@@ -265,14 +293,17 @@ describe("project-list asynchronous load ownership", () => {
       signal: secondController.signal,
       shared: true,
     });
-    expect(list.activeOperation).toBe(operation);
+    assert.equal(list.activeOperation, operation);
     firstController.abort();
-    expect(await first).toBeUndefined();
-    expect(operation.controller.signal.aborted).toBe(false);
+    assert.equal(await first, undefined);
+    assert.equal(operation.controller.signal.aborted, false);
     tasks[0].deliver(["shared-folder"]);
     const result = await second;
-    expect(result.items.some((item) => item.title === "shared-folder")).toBe(true);
-    expect(tasks.length).toBe(1);
+    assert.equal(
+      result.items.some((item) => item.title === "shared-folder"),
+      true,
+    );
+    assert.equal(tasks.length, 1);
   });
 
   it("abandons a source load when its caller aborts without writing a cache", async () => {
@@ -285,14 +316,14 @@ describe("project-list asynchronous load ownership", () => {
     await conditionPromise(() => tasks.length === 1);
     const operation = list.activeOperation;
     controller.abort();
-    expect(operation.clients.size).toBe(0);
-    expect(operation.controller.signal.aborted).toBeTrue();
+    assert.ok(operation.clients.size === 0);
+    assert.equal(operation.controller.signal.aborted, true);
     tasks[0].deliver(["late-folder"]);
-    await expectAsync(pending).toBeResolved();
+    await assert.doesNotReject(pending);
 
-    expect(tasks[0].terminate).toHaveBeenCalled();
-    expect(fs.existsSync(cachePath)).toBe(false);
-    expect(lumine.window.broadcast).not.toHaveBeenCalled();
+    assert.ok(tasks[0].terminate.mock.callCount() > 0);
+    assert.equal(fs.existsSync(cachePath), false);
+    assert.equal(lumine.window.broadcast.mock.callCount(), 0);
   });
 
   it("rejects changed configuration contents before a queued worker can write cache", async () => {
@@ -302,30 +333,31 @@ describe("project-list asynchronous load ownership", () => {
     tasks[0].deliver(["obsolete"]);
     await pending;
 
-    expect(list.items).toEqual([]);
-    expect(fs.existsSync(cachePath)).toBe(false);
-    expect(lumine.window.broadcast).not.toHaveBeenCalled();
+    assert.deepEqual(list.items, []);
+    assert.equal(fs.existsSync(cachePath), false);
+    assert.equal(lumine.window.broadcast.mock.callCount(), 0);
   });
 
   it("does not commit instance state after a cache broadcast outlives disposal", async () => {
     const committed = list.items;
     const broadcast = deferred();
-    lumine.window.broadcast.and.returnValue(broadcast.promise);
+    const mockResult = broadcast.promise;
+    lumine.window.broadcast.mock.mockImplementation(() => mockResult);
     const pending = list.updateView(false);
     await conditionPromise(() => tasks.length === 1);
     tasks[0].deliver(["finished"]);
-    await conditionPromise(() => lumine.window.broadcast.calls.count() === 1);
+    await conditionPromise(() => lumine.window.broadcast.mock.callCount() === 1);
     const saved = fs.readFileSync(cachePath, "utf8");
     await lumine.packages.deactivatePackage("project-list");
 
     broadcast.resolve();
     await pending;
-    expect(list.items).toBe(committed);
-    expect(fs.readFileSync(cachePath, "utf8")).toBe(saved);
+    assert.equal(list.items, committed);
+    assert.equal(fs.readFileSync(cachePath, "utf8"), saved);
   });
 
   it("preserves the real Task scan protocol and cache format", async () => {
-    Task.once.and.callThrough();
+    Task.once.mock.mockImplementation(originalTaskOnce);
     fs.mkdirSync(path.join(directory, "scan-alpha"));
     fs.mkdirSync(path.join(directory, "scan-beta"));
     fs.writeFileSync(
@@ -335,18 +367,22 @@ describe("project-list asynchronous load ownership", () => {
 
     await list.updateView(false);
 
-    expect(list.items.map((item) => item.title).sort()).toEqual([
+    assert.deepEqual(list.items.map((item) => item.title).sort(), [
       "Scanned",
       "scan-alpha",
       "scan-beta",
     ]);
     const cache = JSON.parse(fs.readFileSync(cachePath, "utf8"));
-    expect(cache.version).toBe(1);
-    expect(JSON.stringify(cache.items)).toBe(JSON.stringify(list.items));
-    expect(Task.once).toHaveBeenCalledWith(
-      path.join(__dirname, "../lib/scan.js"),
-      directory + path.sep,
-      "scan-*",
+    assert.equal(cache.version, 1);
+    assert.equal(JSON.stringify(cache.items), JSON.stringify(list.items));
+    assert.ok(
+      Task.once.mock.calls.some((call) =>
+        isDeepStrictEqual(call.arguments, [
+          path.join(__dirname, "../../lib/scan.js"),
+          directory + path.sep,
+          "scan-*",
+        ]),
+      ),
     );
   });
 
@@ -364,10 +400,10 @@ describe("project-list asynchronous load ownership", () => {
     const committed = list.items.slice();
     tasks[1].deliver(["late-other-root"]);
 
-    expect(publication.status.type).toBe("error");
-    expect(tasks[0].terminate).toHaveBeenCalled();
-    expect(tasks[1].terminate).toHaveBeenCalled();
-    expect(list.items).toEqual(committed);
-    expect(fs.existsSync(cachePath)).toBe(false);
+    assert.equal(publication.status.type, "error");
+    assert.ok(tasks[0].terminate.mock.callCount() > 0);
+    assert.ok(tasks[1].terminate.mock.callCount() > 0);
+    assert.deepEqual(list.items, committed);
+    assert.equal(fs.existsSync(cachePath), false);
   });
 });

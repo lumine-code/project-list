@@ -1,7 +1,9 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Project picker insertion availability", () => {
   let main, editor, other;
   beforeEach(async () => {
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     main = (await lumine.packages.activatePackage("project-list")).mainModule.projectList;
     editor = await lumine.workspace.open();
     other = {};
@@ -12,10 +14,10 @@ describe("Project picker insertion availability", () => {
       .projectActions(other)
       .find((action) => action.command === "project-list:insert-paths");
     main.windowLists.set(other, { editor: null });
-    expect(action.enabled()).toBe(false);
+    assert.equal(action.enabled(), false);
     main.windowLists.set(other, { editor });
-    expect(action.enabled()).toBe(true);
+    assert.equal(action.enabled(), true);
     editor.setReadOnly(true);
-    expect(action.enabled()).toBe(false);
+    assert.equal(action.enabled(), false);
   });
 });

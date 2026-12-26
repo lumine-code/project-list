@@ -1,3 +1,6 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const path = require("path");
 const temp = require("@lumine-code/fs-temp").track();
@@ -15,15 +18,16 @@ describe("project-list project paths", () => {
     await lumine.packages.deactivatePackage("project-list");
   });
 
-  it("adds a named project while retaining earlier settings and comments", async () => {
-    jasmine.attachToDOM(lumine.workspace.getElement());
+  it("adds a named project while retaining earlier settings and comments", async (t) => {
+    globalThis.attachToDOM(lumine.workspace.getElement());
     const configPath = path.join(dir, "projects.json");
     fs.writeFileSync(
       configPath,
       '[\n// keep this comment\n{"title":"Existing","paths":[],"devMode":true}\n]',
     );
-    spyOn(list, "getConfigPath").and.returnValue(configPath);
-    spyOn(list, "updateView").and.resolveTo();
+    const getConfigPathResult = configPath;
+    t.mock.method(list, "getConfigPath", () => getConfigPathResult);
+    t.mock.method(list, "updateView", async () => {});
     await lumine.commands.dispatch(lumine.workspace.getElement(), "project-list:add-project");
     const dialog = lumine.workspace
       .getModalPanels()
@@ -31,19 +35,22 @@ describe("project-list project paths", () => {
       .getItem();
     await dialog.setValues({ title: "Sample", paths: dir, tags: "test, example" });
     dialog.confirm();
-    expect(require("@lumine-code/season").readFileSync(configPath)).toEqual([
+    assert.deepEqual(require("@lumine-code/season").readFileSync(configPath), [
       { title: "Sample", paths: [dir], tags: ["test", "example"] },
       { title: "Existing", paths: [], devMode: true },
     ]);
-    expect(fs.readFileSync(configPath, "utf8")).toContain("keep this comment");
-    expect(list.updateView).toHaveBeenCalledWith(false);
+    assert.ok(fs.readFileSync(configPath, "utf8").includes("keep this comment"));
+    assert.ok(
+      list.updateView.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [false])),
+    );
   });
 
-  it("keeps an unsaved project configuration intact", async () => {
-    jasmine.attachToDOM(lumine.workspace.getElement());
+  it("keeps an unsaved project configuration intact", async (t) => {
+    globalThis.attachToDOM(lumine.workspace.getElement());
     const configPath = path.join(dir, "projects.json");
     fs.writeFileSync(configPath, "[]");
-    spyOn(list, "getConfigPath").and.returnValue(configPath);
+    const getConfigPathResult2 = configPath;
+    t.mock.method(list, "getConfigPath", () => getConfigPathResult2);
     const editor = await lumine.workspace.open(configPath);
     try {
       editor.setText("[ ]");
@@ -54,103 +61,110 @@ describe("project-list project paths", () => {
         .getItem();
       await dialog.setValues({ title: "Sample", paths: dir });
       dialog.confirm();
-      expect(dialog.getStatus().type).toBe("error");
-      expect(editor.getText()).toBe("[ ]");
-      expect(fs.readFileSync(configPath, "utf8")).toBe("[]");
+      assert.equal(dialog.getStatus().type, "error");
+      assert.equal(editor.getText(), "[ ]");
+      assert.equal(fs.readFileSync(configPath, "utf8"), "[]");
       await dialog.destroy();
     } finally {
       editor.destroy();
     }
   });
 
-  it("recognizes a filesystem root as the current project", () => {
+  it("recognizes a filesystem root as the current project", (t) => {
     const root = path.parse(dir).root;
     const item = list.prepareItem({ title: "Root", paths: [root] });
     list.items = [item];
-    spyOn(lumine.project, "getPaths").and.returnValue([root]);
+    const getPathsResult = [root];
+    t.mock.method(lumine.project, "getPaths", () => getPathsResult);
 
-    expect(item.paths).toEqual([root]);
-    expect(list.findCurrentProject()).toBe(item);
-    expect(list.getCurrentProject()).toBe(item);
+    assert.deepEqual(item.paths, [root]);
+    assert.equal(list.findCurrentProject(), item);
+    assert.equal(list.getCurrentProject(), item);
   });
 
-  it("normalizes dot segments before opening and matching the current project", () => {
+  it("normalizes dot segments before opening and matching the current project", (t) => {
     const dotted = `${dir}${path.sep}.${path.sep}child${path.sep}..${path.sep}`;
     const item = list.prepareItem({ title: "Normalized", paths: [dotted] });
     list.items = [item];
-    spyOn(lumine.project, "getPaths").and.returnValue([dir]);
+    const getPathsResult2 = [dir];
+    t.mock.method(lumine.project, "getPaths", () => getPathsResult2);
 
-    expect(item.paths).toEqual([dir + path.sep]);
-    expect(list.prepareData(item).pathsToOpen).toEqual([dir]);
-    expect(list.findCurrentProject()).toBe(item);
+    assert.deepEqual(item.paths, [dir + path.sep]);
+    assert.deepEqual(list.prepareData(item).pathsToOpen, [dir]);
+    assert.equal(list.findCurrentProject(), item);
   });
 
-  it("opens repeated spellings of the same root only once", () => {
+  it("opens repeated spellings of the same root only once", (t) => {
     const item = list.prepareItem({
       title: "Repeated",
       paths: [dir, dir + path.sep, `${dir}${path.sep}.${path.sep}`],
     });
     list.items = [item];
-    spyOn(lumine.project, "getPaths").and.returnValue([dir]);
+    const getPathsResult3 = [dir];
+    t.mock.method(lumine.project, "getPaths", () => getPathsResult3);
 
-    expect(item.paths).toEqual([dir + path.sep]);
-    expect(list.prepareData(item).pathsToOpen).toEqual([dir]);
-    expect(list.findCurrentProject()).toBe(item);
+    assert.deepEqual(item.paths, [dir + path.sep]);
+    assert.deepEqual(list.prepareData(item).pathsToOpen, [dir]);
+    assert.equal(list.findCurrentProject(), item);
   });
 
-  it("recognizes duplicate and unnormalized roots from an older cache", () => {
+  it("recognizes duplicate and unnormalized roots from an older cache", (t) => {
     const item = {
       title: "Cached",
       paths: [dir + path.sep, `${dir}${path.sep}.${path.sep}`],
     };
     list.items = [item];
-    spyOn(lumine.project, "getPaths").and.returnValue([dir]);
+    const getPathsResult4 = [dir];
+    t.mock.method(lumine.project, "getPaths", () => getPathsResult4);
 
-    expect(list.findCurrentProject()).toBe(item);
+    assert.equal(list.findCurrentProject(), item);
   });
 
   if (process.platform === "win32") {
-    it("matches a lowercase configured drive to the editor's normalized drive", () => {
+    it("matches a lowercase configured drive to the editor's normalized drive", (t) => {
       if (!/^[A-Z]:/.test(dir)) {
-        pending("The temporary directory does not use a drive letter.");
+        t.skip("The temporary directory does not use a drive letter.");
         return;
       }
       const configuredPath = dir[0].toLowerCase() + dir.slice(1);
       const item = list.prepareItem({ title: "Lowercase Drive", paths: [configuredPath] });
       list.items = [item];
-      spyOn(lumine.project, "getPaths").and.returnValue([dir]);
+      const getPathsResult5 = [dir];
+      t.mock.method(lumine.project, "getPaths", () => getPathsResult5);
 
-      expect(item.paths).toEqual([dir + path.sep]);
-      expect(list.prepareData(item).pathsToOpen).toEqual([dir]);
-      expect(list.findCurrentProject()).toBe(item);
+      assert.deepEqual(item.paths, [dir + path.sep]);
+      assert.deepEqual(list.prepareData(item).pathsToOpen, [dir]);
+      assert.equal(list.findCurrentProject(), item);
     });
   } else {
-    it("preserves a literal trailing backslash in a directory name", async () => {
+    it("preserves a literal trailing backslash in a directory name", async (t) => {
       const literal = path.join(dir, "literal") + "\\";
       fs.mkdirSync(literal);
       const item = list.prepareItem({ title: "Literal Backslash", paths: [literal] });
       list.items = [item];
-      spyOn(lumine.project, "getPaths").and.returnValue([literal]);
+      const getPathsResult6 = [literal];
+      t.mock.method(lumine.project, "getPaths", () => getPathsResult6);
 
-      expect(await list.expandGlobPaths([literal])).toEqual([literal]);
-      expect(item.paths).toEqual([literal + path.sep]);
-      expect(list.prepareData(item).pathsToOpen).toEqual([literal]);
-      expect(list.findCurrentProject()).toBe(item);
+      assert.deepEqual(await list.expandGlobPaths([literal]), [literal]);
+      assert.deepEqual(item.paths, [literal + path.sep]);
+      assert.deepEqual(list.prepareData(item).pathsToOpen, [literal]);
+      assert.equal(list.findCurrentProject(), item);
     });
   }
 
   describe("existing project filtering", () => {
     let configPath;
 
-    beforeEach(() => {
+    beforeEach((t) => {
       configPath = path.join(dir, "projects.json");
       list.useCache = false;
       list.checkExists = true;
-      spyOn(list, "getConfigPath").and.returnValue(configPath);
-      spyOn(list, "ensureConfigFile").and.resolveTo();
+      const getConfigPathResult3 = configPath;
+      t.mock.method(list, "getConfigPath", () => getConfigPathResult3);
+      t.mock.method(list, "ensureConfigFile", async () => {});
     });
 
-    it("checks a shared root once per build and preserves all unprobed roots", async () => {
+    it("checks a shared root once per build and preserves all unprobed roots", async (t) => {
       const first = path.join(dir, "first");
       const last = path.join(dir, "last");
       fs.mkdirSync(first);
@@ -161,15 +175,21 @@ describe("project-list project paths", () => {
           { title: "Second", paths: [first] },
         ]),
       );
-      const stat = spyOn(fs.promises, "stat").and.callThrough();
+      const stat = t.mock.method(fs.promises, "stat");
       await list.buildCache();
-      expect(list.items.map((item) => item.title)).toEqual(["First", "Second"]);
-      expect(list.items[0].paths).toEqual([first + path.sep, last + path.sep]);
-      expect(stat.calls.allArgs().filter(([root]) => root === first)).toHaveSize(1);
-      expect(stat.calls.allArgs().some(([root]) => root === last)).toBeFalse();
+      assert.deepEqual(
+        list.items.map((item) => item.title),
+        ["First", "Second"],
+      );
+      assert.deepEqual(list.items[0].paths, [first + path.sep, last + path.sep]);
+      assert.equal(stat.mock.calls.filter((call) => call.arguments[0] === first).length, 1);
+      assert.equal(
+        stat.mock.calls.some((call) => call.arguments[0] === last),
+        false,
+      );
       fs.rmdirSync(first);
       await list.buildCache();
-      expect(list.items).toEqual([]);
+      assert.deepEqual(list.items, []);
     });
 
     it("retains missing configured roots when another root exists", async () => {
@@ -183,8 +203,8 @@ describe("project-list project paths", () => {
 
       await list.buildCache();
 
-      expect(list.items.length).toBe(1);
-      expect(list.items[0].paths).toEqual([existing + path.sep, missing + path.sep]);
+      assert.equal(list.items.length, 1);
+      assert.deepEqual(list.items[0].paths, [existing + path.sep, missing + path.sep]);
     });
 
     it("omits a project whose configured roots are all missing", async () => {
@@ -197,7 +217,7 @@ describe("project-list project paths", () => {
 
       await list.buildCache();
 
-      expect(list.items).toEqual([]);
+      assert.deepEqual(list.items, []);
     });
 
     it("omits a project whose only existing path is a file", async () => {
@@ -207,7 +227,7 @@ describe("project-list project paths", () => {
 
       await list.buildCache();
 
-      expect(list.items).toEqual([]);
+      assert.deepEqual(list.items, []);
     });
   });
 });

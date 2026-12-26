@@ -1,3 +1,5 @@
+const { describe, beforeEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
 const temp = require("@lumine-code/fs-temp").track();
@@ -22,7 +24,7 @@ describe("project-list glob path expansion", () => {
   it("expands a glob to the directories it matches", async () => {
     const expanded = await projectList.expandGlobPaths([path.join(dir, "*")]);
 
-    expect(expanded).toEqual([path.join(dir, "alpha"), path.join(dir, "beta")]);
+    assert.deepEqual(expanded, [path.join(dir, "alpha"), path.join(dir, "beta")]);
   });
 
   it("does not expand matched directories recursively", async () => {
@@ -30,25 +32,25 @@ describe("project-list glob path expansion", () => {
 
     const expanded = await projectList.expandGlobPaths([path.join(dir, "alph?")]);
 
-    expect(expanded).toEqual([path.join(dir, "alpha")]);
+    assert.deepEqual(expanded, [path.join(dir, "alpha")]);
   });
 
   it("never expands to a file", async () => {
     const expanded = await projectList.expandGlobPaths([path.join(dir, "*")]);
 
-    expect(expanded).not.toContain(path.join(dir, "loose.txt"));
+    assert.ok(!expanded.includes(path.join(dir, "loose.txt")));
   });
 
   it("passes a literal path through untouched", async () => {
     const literal = path.join(dir, "alpha");
 
-    expect(await projectList.expandGlobPaths([literal])).toEqual([literal]);
+    assert.deepEqual(await projectList.expandGlobPaths([literal]), [literal]);
   });
 
   it("passes a literal path through even when it does not exist", async () => {
     const missing = path.join(dir, "does-not-exist");
 
-    expect(await projectList.expandGlobPaths([missing])).toEqual([missing]);
+    assert.deepEqual(await projectList.expandGlobPaths([missing]), [missing]);
   });
 
   // Windows only: on POSIX a backslash is an ordinary character in a filename,
@@ -57,7 +59,7 @@ describe("project-list glob path expansion", () => {
     it("accepts backslash separators in a pattern", async () => {
       const expanded = await projectList.expandGlobPaths([`${dir}\\*`]);
 
-      expect(expanded).toEqual([path.join(dir, "alpha"), path.join(dir, "beta")]);
+      assert.deepEqual(expanded, [path.join(dir, "alpha"), path.join(dir, "beta")]);
     });
   }
 
@@ -67,6 +69,6 @@ describe("project-list glob path expansion", () => {
       path.join(dir, "alpha"),
     ]);
 
-    expect(expanded).toEqual([path.join(dir, "alpha"), path.join(dir, "beta")]);
+    assert.deepEqual(expanded, [path.join(dir, "alpha"), path.join(dir, "beta")]);
   });
 });

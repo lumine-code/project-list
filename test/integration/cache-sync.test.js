@@ -1,3 +1,6 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const path = require("path");
 const temp = require("@lumine-code/fs-temp").track();
@@ -5,14 +8,16 @@ const temp = require("@lumine-code/fs-temp").track();
 describe("project-list cache synchronization", () => {
   let main, list, cacheDir, cachePath;
 
-  beforeEach(async () => {
-    spyOn(lumine.window, "onDidReceive").and.callThrough();
+  beforeEach(async (t) => {
+    t.mock.method(lumine.window, "onDidReceive");
     main = (await lumine.packages.activatePackage("project-list")).mainModule;
     list = main.projectList;
     cacheDir = fs.realpathSync.native(temp.mkdirSync("project-list-cache-"));
     cachePath = path.join(cacheDir, "projects.json");
-    spyOn(list, "getCacheDirectoryPath").and.returnValue(cacheDir);
-    spyOn(list, "getCachePath").and.returnValue(cachePath);
+    const getCacheDirectoryPathResult = cacheDir;
+    t.mock.method(list, "getCacheDirectoryPath", () => getCacheDirectoryPathResult);
+    const getCachePathResult = cachePath;
+    t.mock.method(list, "getCachePath", () => getCachePathResult);
   });
 
   afterEach(async () => {
@@ -20,25 +25,26 @@ describe("project-list cache synchronization", () => {
   });
 
   it("subscribes through the public window service", () => {
-    const [eventName, callback] = lumine.window.onDidReceive.calls.mostRecent().args;
-    expect(eventName).toBe("project-list:cache-updated");
-    expect(typeof callback).toBe("function");
+    const [eventName, callback] = lumine.window.onDidReceive.mock.calls.at(-1).arguments;
+    assert.equal(eventName, "project-list:cache-updated");
+    assert.equal(typeof callback, "function");
   });
 
-  it("broadcasts a saved cache through the public window service", async () => {
-    spyOn(lumine.window, "broadcast").and.resolveTo();
+  it("broadcasts a saved cache through the public window service", async (t) => {
+    t.mock.method(lumine.window, "broadcast", async () => {});
     list.items = [];
 
     await list.saveCache();
 
-    expect(lumine.window.broadcast).toHaveBeenCalledWith(
-      "project-list:cache-updated",
-      list.cacheFingerprint,
+    assert.ok(
+      lumine.window.broadcast.mock.calls.some((call) =>
+        isDeepStrictEqual(call.arguments, ["project-list:cache-updated", list.cacheFingerprint]),
+      ),
     );
   });
 
-  it("saves the cache schema version alongside the complete project entries", async () => {
-    spyOn(lumine.window, "broadcast").and.resolveTo();
+  it("saves the cache schema version alongside the complete project entries", async (t) => {
+    t.mock.method(lumine.window, "broadcast", async () => {});
     const item = list.prepareItem({
       title: "Cached",
       tags: ["work"],
@@ -48,7 +54,7 @@ describe("project-list cache synchronization", () => {
 
     await list.saveCache();
 
-    expect(JSON.parse(fs.readFileSync(cachePath, "utf8"))).toEqual({
+    assert.deepEqual(JSON.parse(fs.readFileSync(cachePath, "utf8")), {
       version: 1,
       items: [item],
     });
@@ -74,8 +80,8 @@ describe("project-list cache synchronization", () => {
       }),
     );
 
-    expect(list.loadCache()).toBe(true);
-    expect(list.items).toEqual([
+    assert.equal(list.loadCache(), true);
+    assert.deepEqual(list.items, [
       {
         title: "Cached",
         tags: ["work"],
@@ -83,7 +89,7 @@ describe("project-list cache synchronization", () => {
         text: "#work Cached",
       },
     ]);
-    expect(list.cacheFingerprint).toBe(list.getCacheFingerprint());
+    assert.equal(list.cacheFingerprint, list.getCacheFingerprint());
   });
 
   it("rejects the legacy array cache without replacing the current entries", () => {
@@ -95,9 +101,9 @@ describe("project-list cache synchronization", () => {
       JSON.stringify([{ title: "Legacy", paths: [path.join(cacheDir, "other")] }]),
     );
 
-    expect(list.loadCache()).toBe(false);
-    expect(list.items).toBe(currentItems);
-    expect(list.cacheFingerprint).toBe("current");
+    assert.equal(list.loadCache(), false);
+    assert.equal(list.items, currentItems);
+    assert.equal(list.cacheFingerprint, "current");
   });
 
   it("rejects an unsupported cache version without replacing the current entries", () => {
@@ -106,9 +112,9 @@ describe("project-list cache synchronization", () => {
     list.cacheFingerprint = "current";
     fs.writeFileSync(cachePath, JSON.stringify({ version: 2, items: [] }));
 
-    expect(list.loadCache()).toBe(false);
-    expect(list.items).toBe(currentItems);
-    expect(list.cacheFingerprint).toBe("current");
+    assert.equal(list.loadCache(), false);
+    assert.equal(list.items, currentItems);
+    assert.equal(list.cacheFingerprint, "current");
   });
 
   it("rejects a compatible cache whose entries are not an array", () => {
@@ -116,7 +122,7 @@ describe("project-list cache synchronization", () => {
     list.items = currentItems;
     fs.writeFileSync(cachePath, JSON.stringify({ version: 1, items: {} }));
 
-    expect(list.loadCache()).toBe(false);
-    expect(list.items).toBe(currentItems);
+    assert.equal(list.loadCache(), false);
+    assert.equal(list.items, currentItems);
   });
 });
