@@ -2,10 +2,9 @@ const { describe, beforeEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
-const temp = require("@lumine-code/fs-temp").track();
 
 function buildFixture() {
-  const dir = fs.realpathSync.native(temp.mkdirSync("project-list-glob-"));
+  const dir = fs.realpathSync.native(globalThis.createTempDirectory("project-list-glob-"));
   fs.mkdirSync(path.join(dir, "alpha"));
   fs.mkdirSync(path.join(dir, "beta"));
   fs.writeFileSync(path.join(dir, "loose.txt"), "not a project\n");

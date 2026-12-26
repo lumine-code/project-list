@@ -2,13 +2,12 @@ const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
-const temp = require("@lumine-code/fs-temp").track();
 
 describe("project-list project paths", () => {
   let list, dir;
 
   beforeEach(async () => {
-    dir = fs.realpathSync.native(temp.mkdirSync("project-list-paths-"));
+    dir = fs.realpathSync.native(globalThis.createTempDirectory("project-list-paths-"));
     const pack = await lumine.packages.activatePackage("project-list");
     list = pack.mainModule.projectList;
   });

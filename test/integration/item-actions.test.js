@@ -3,7 +3,6 @@ const assert = require("node:assert/strict");
 const { isDeepStrictEqual } = require("node:util");
 const path = require("path");
 const fs = require("fs");
-const temp = require("@lumine-code/fs-temp").track();
 
 describe("project-list item actions", () => {
   let main, list, launcherLease;
@@ -269,7 +268,7 @@ describe("project-list item actions", () => {
     }
 
     it("refuses a partial multi-folder switch when a folder disappeared", (t) => {
-      const dir = temp.mkdirSync("project-list-missing-");
+      const dir = globalThis.createTempDirectory("project-list-missing-");
       const missing = path.join(dir, "gone");
       t.mock.method(lumine.notifications, "addError", () => {});
 
@@ -300,7 +299,7 @@ describe("project-list item actions", () => {
     });
 
     it("accepts a directory link without a trailing separator", async () => {
-      const dir = fs.realpathSync.native(temp.mkdirSync("project-list-link-"));
+      const dir = fs.realpathSync.native(globalThis.createTempDirectory("project-list-link-"));
       const target = path.join(dir, "target");
       const link = path.join(dir, "link");
       fs.mkdirSync(target);

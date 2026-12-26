@@ -2,13 +2,12 @@ const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
-const temp = require("@lumine-code/fs-temp").track();
 
 describe("project-list structural and root identity", () => {
   let list, directory, firstPath, secondPath;
 
   beforeEach(async () => {
-    directory = fs.realpathSync.native(temp.mkdirSync("project-identity-"));
+    directory = fs.realpathSync.native(globalThis.createTempDirectory("project-identity-"));
     firstPath = path.join(directory, "first");
     secondPath = path.join(directory, "second");
     fs.mkdirSync(firstPath);

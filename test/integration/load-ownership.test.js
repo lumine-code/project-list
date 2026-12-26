@@ -3,7 +3,6 @@ const assert = require("node:assert/strict");
 const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const path = require("path");
-const temp = require("@lumine-code/fs-temp").track();
 const { Disposable, Task } = require("lumine");
 const originalTaskOnce = Task.once;
 
@@ -38,7 +37,7 @@ describe("project-list asynchronous load ownership", () => {
     await conditionPromise(() => initialReload.mock.callCount() > 0);
     await flush();
 
-    directory = fs.realpathSync.native(temp.mkdirSync("project-list-owned-"));
+    directory = fs.realpathSync.native(globalThis.createTempDirectory("project-list-owned-"));
     configPath = path.join(directory, "projects.json");
     cachePath = path.join(directory, "cache", "projects.json");
     writeConfig("Original");

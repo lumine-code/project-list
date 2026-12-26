@@ -2,7 +2,6 @@ const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
-const temp = require("@lumine-code/fs-temp").track();
 
 describe("project-list cache synchronization", () => {
   let main, list, cacheDir, cachePath;
@@ -11,7 +10,7 @@ describe("project-list cache synchronization", () => {
     t.mock.method(lumine.window, "onDidReceive");
     main = (await lumine.packages.activatePackage("project-list")).mainModule;
     list = main.projectList;
-    cacheDir = fs.realpathSync.native(temp.mkdirSync("project-list-cache-"));
+    cacheDir = fs.realpathSync.native(globalThis.createTempDirectory("project-list-cache-"));
     cachePath = path.join(cacheDir, "projects.json");
     const getCacheDirectoryPathResult = cacheDir;
     t.mock.method(list, "getCacheDirectoryPath", () => getCacheDirectoryPathResult);

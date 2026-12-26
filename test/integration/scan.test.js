@@ -2,12 +2,11 @@ const { describe, beforeEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
 const path = require("path");
-const temp = require("@lumine-code/fs-temp").track();
 
 const scanHandler = require("../../lib/scan");
 
 function buildFixture() {
-  const dir = fs.realpathSync.native(temp.mkdirSync("project-list-scan-"));
+  const dir = fs.realpathSync.native(globalThis.createTempDirectory("project-list-scan-"));
   fs.mkdirSync(path.join(dir, "alpha"));
   fs.mkdirSync(path.join(dir, "beta"));
   fs.mkdirSync(path.join(dir, "beta", "nested"));
