@@ -1,16 +1,28 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { isDeepStrictEqual } = require("node:util");
+const { setImmediate: yieldToWindow } = require("node:timers/promises");
 const fs = require("fs");
 const path = require("path");
 const { Disposable, Task } = require("lumine");
-const originalTaskOnce = Task.once;
 
 describe("project-list asynchronous load ownership", () => {
   let list, directory, configPath, cachePath, tasks, service, serviceConnection;
 
   function writeConfig(title) {
     fs.writeFileSync(configPath, JSON.stringify([{ title, paths: [directory], scan: true }]));
+  }
+
+  function writeRoots(count) {
+    const paths = Array.from({ length: count }, (_, i) => path.join(directory, "root-" + i));
+    fs.writeFileSync(
+      configPath,
+      JSON.stringify([
+        { title: "First", paths, scan: true, tags: ["first"] },
+        { title: "Later", paths, scan: "*", tags: ["later"] },
+      ]),
+    );
+    return paths;
   }
 
   async function flush() {
@@ -49,9 +61,14 @@ describe("project-list asynchronous load ownership", () => {
     t.mock.method(lumine.window, "broadcast", async () => {});
     lumine.config.set("project-list.checkExists", false);
     tasks = [];
-    t.mock.method(Task, "once", () => {
+    t.mock.method(list, "createScanTask", () => {
       const callbacks = new Map();
       const task = {
+        start(dirPath, patterns) {
+          task.dirPath = dirPath;
+          task.patterns = patterns;
+          tasks.push(task);
+        },
         on(name, callback) {
           callbacks.set(name, callback);
           if (name === "project-list:entries") task.queuedEntries = callback;
@@ -69,7 +86,6 @@ describe("project-list asynchronous load ownership", () => {
           callbacks.get("task:failed")?.(error);
         },
       };
-      tasks.push(task);
       return task;
     });
     serviceConnection = lumine.packages.serviceHub.consume("project-list", "^1.0.0", (provided) => {
@@ -169,7 +185,7 @@ describe("project-list asynchronous load ownership", () => {
     );
   });
 
-  it("shares scan keys across workers without copying progress for title-only consumers", async (t) => {
+  it("shares scan keys across patterns without copying progress for title-only consumers", async (t) => {
     fs.writeFileSync(
       configPath,
       JSON.stringify([
@@ -198,6 +214,189 @@ describe("project-list asynchronous load ownership", () => {
     );
     assert.equal(key.mock.calls.filter((call) => call.arguments[0] === first).length, 1);
     assert.equal(slice.mock.callCount(), 0);
+  });
+
+  it("reuses a bounded pool and keeps the first matching tags per root", async () => {
+    const roots = writeRoots(32);
+    const pending = list.updateView(false);
+    await conditionPromise(() => tasks.length > 0);
+    assert.equal(tasks.length, 4);
+    const workers = new Set(tasks);
+    const seen = new Map();
+    for (let i = 0; i < roots.length * 2; i++) {
+      const task = tasks[i];
+      assert.ok(workers.has(task));
+      const { dirPath, patterns } = task;
+      assert.equal(patterns, seen.has(dirPath) ? "*" : "*/");
+      seen.set(dirPath, (seen.get(dirPath) ?? 0) + 1);
+      task.deliver(patterns === "*/" ? ["shared"] : ["shared", "extra"]);
+      await flush();
+    }
+    const { items, status } = await pending;
+    assert.equal(status, null);
+    assert.equal(list.createScanTask.mock.callCount(), 4);
+    for (const task of workers) assert.equal(task.terminate.mock.callCount(), 1);
+    for (const root of roots) assert.equal(seen.get(root + path.sep), 2);
+    assert.equal(items.length, 2 + roots.length * 2);
+    for (const item of items.slice(2))
+      assert.deepEqual(item.tags, [item.title === "shared" ? "first" : "later"]);
+  });
+
+  it("publishes a large directory once with ordered, unique entries across batches", async () => {
+    const sizes = [];
+    const pending = list.loadProjects({
+      loadCache: false,
+      publish: ({ items }) => sizes.push(items.length),
+    });
+    await conditionPromise(() => tasks.length === 1);
+    const entries = Array.from({ length: 1025 }, (_, i) => "project-" + i);
+    tasks[0].deliver([...entries, entries[0]]);
+    const { items, status } = await pending;
+    assert.equal(status, null);
+    assert.deepEqual(sizes, [1, entries.length + 1]);
+    assert.deepEqual(
+      items.map((item) => item.title),
+      ["Original", ...entries],
+    );
+  });
+
+  if (process.platform === "win32") {
+    it("resolves Windows aliases in catalogue order with bounded asynchronous lookups", async (t) => {
+      const active = path.join(directory, "active");
+      const first = path.join(directory, "alias-first") + path.sep;
+      const second = path.join(directory, "alias-second") + path.sep;
+      const originalStat = fs.promises.stat;
+      const gate = deferred();
+      t.after(gate.resolve);
+      t.mock.method(lumine.project, "getPaths", () => [active]);
+      const sync = t.mock.method(fs, "statSync");
+      const reads = [];
+      t.mock.method(fs.promises, "stat", async (root, options) => {
+        if (!options?.bigint || !root.startsWith?.(directory)) return originalStat(root, options);
+        reads.push(root);
+        if (root === first) await gate.promise;
+        const alias = root === first || root === second || root === active + path.sep;
+        return { isDirectory: () => true, dev: 1n, ino: alias ? 42n : 19n };
+      });
+      const pending = service.ensureIndex();
+      await conditionPromise(() => tasks.length === 1);
+      const others = Array.from({ length: 64 }, (_, i) => "other-" + i);
+      tasks[0].deliver(["alias-first", "alias-second", ...others]);
+      await conditionPromise(() => reads.includes(second));
+      assert.equal(service.getCurrentProject(), null);
+      assert.ok(reads.length <= 17); // active root and one batch of candidates
+      gate.resolve();
+      assert.equal((await pending).title, "alias-first");
+      assert.ok(reads.length <= 17);
+      assert.equal(
+        sync.mock.calls.some(
+          ({ arguments: [root, options] }) => options?.bigint && root.startsWith?.(directory),
+        ),
+        false,
+      );
+    });
+
+    it("retires the index without waiting for a slow Windows identity lookup", async (t) => {
+      const gate = deferred();
+      t.after(gate.resolve);
+      const active = path.join(directory, "active");
+      t.mock.method(lumine.project, "getPaths", () => [active]);
+      const originalStat = fs.promises.stat;
+      let reads = 0;
+      t.mock.method(fs.promises, "stat", async (root, options) => {
+        if (!options?.bigint || !root.startsWith?.(directory)) return originalStat(root, options);
+        reads++;
+        return gate.promise;
+      });
+      const committed = list.items;
+      const pending = service.ensureIndex();
+      await conditionPromise(() => tasks.length === 1);
+      tasks[0].deliver(["candidate"]);
+      await conditionPromise(() => reads === 1);
+      list.clearCache();
+      assert.equal(await Promise.race([pending, yieldToWindow("still waiting")]), undefined);
+      gate.resolve();
+      await flush();
+      assert.equal(reads, 1);
+      assert.equal(list.items, committed);
+      assert.equal(service.getCurrentProject(), null);
+    });
+  }
+
+  for (const stop of ["supersede", "deactivate", "failure"]) {
+    it(`discards queued scans and a partially prepared directory on ${stop}`, async (t) => {
+      writeRoots(32);
+      const pending = list.updateView(false);
+      await conditionPromise(() => tasks.length === 4);
+      const operation = list.activeOperation;
+      const prepare = t.mock.method(list, "prepareItem");
+      const entries = Array.from({ length: 4096 }, (_, i) => "old-" + i);
+      tasks[0].deliver(entries);
+      const prepared = prepare.mock.callCount();
+      assert.ok(prepared > 0 && prepared < entries.length);
+      assert.equal(operation.items.length, 2);
+      if (stop === "failure") tasks[1].failNative(new Error("worker exited"));
+      if (stop === "deactivate") await lumine.packages.deactivatePackage("project-list");
+      if (stop === "supersede") {
+        writeConfig("Replacement");
+        const replacement = list.updateView(false);
+        await conditionPromise(() => tasks.length === 5);
+        tasks[4].deliver(["new"]);
+        await replacement;
+      }
+      const result = await pending;
+      if (stop === "failure") assert.equal(result.status.type, "error");
+      else assert.equal(result, undefined);
+      for (const task of tasks.slice(0, 4)) {
+        task.deliver(["late"]);
+        assert.equal(task.terminate.mock.callCount(), 1);
+      }
+      await yieldToWindow();
+      assert.equal(operation.tasks.size, 0);
+      assert.equal(operation.items.length, 2);
+      assert.equal(tasks.length, stop === "supersede" ? 5 : 4);
+      if (stop === "supersede") {
+        const saved = JSON.parse(fs.readFileSync(cachePath, "utf8"));
+        assert.deepEqual(
+          saved.items.map((item) => item.title),
+          ["Replacement", "new"],
+        );
+        assert.equal(lumine.window.broadcast.mock.callCount(), 1);
+      } else {
+        assert.equal(fs.existsSync(cachePath), false);
+        assert.equal(lumine.window.broadcast.mock.callCount(), 0);
+      }
+    });
+  }
+
+  it("retires siblings and leaves queued scans untouched when a fork fails", async () => {
+    writeRoots(32);
+    const error = new Error("Cannot start scan");
+    list.createScanTask.mock.mockImplementationOnce(() => {
+      throw error;
+    }, 1);
+    const { status } = await list.updateView(false);
+    assert.equal(status.message, `buildCache: ${error}`);
+    assert.equal(list.createScanTask.mock.callCount(), 2);
+    assert.equal(tasks.length, 1);
+    assert.equal(tasks[0].terminate.mock.callCount(), 1);
+    assert.equal(fs.existsSync(cachePath), false);
+    assert.equal(lumine.window.broadcast.mock.callCount(), 0);
+  });
+
+  it("handles a synchronous send error on a reused worker", async (t) => {
+    writeRoots(8);
+    const pending = list.updateView(false);
+    await conditionPromise(() => tasks.length === 4);
+    t.mock.method(tasks[0], "start", () => {
+      throw new Error("Cannot send to terminated process");
+    });
+    tasks[0].deliver(["done"]);
+    const { status } = await pending;
+    assert.match(status.message, /Cannot send to terminated process/);
+    assert.equal(tasks.length, 4);
+    for (const task of tasks) assert.equal(task.terminate.mock.callCount(), 1);
+    assert.equal(fs.existsSync(cachePath), false);
   });
 
   it("does not expose partial worker data as the committed cache", async () => {
@@ -352,8 +551,9 @@ describe("project-list asynchronous load ownership", () => {
     assert.equal(fs.readFileSync(cachePath, "utf8"), saved);
   });
 
-  it("preserves the real Task scan protocol and cache format", async () => {
-    Task.once.mock.mockImplementation(originalTaskOnce);
+  it("preserves the real Task scan protocol and cache format", async (t) => {
+    list.createScanTask.mock.restore();
+    const start = t.mock.method(Task.prototype, "start");
     fs.mkdirSync(path.join(directory, "scan-alpha"));
     fs.mkdirSync(path.join(directory, "scan-beta"));
     fs.writeFileSync(
@@ -372,12 +572,8 @@ describe("project-list asynchronous load ownership", () => {
     assert.equal(cache.version, 1);
     assert.equal(JSON.stringify(cache.items), JSON.stringify(list.items));
     assert.ok(
-      Task.once.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, [
-          path.join(__dirname, "../../lib/scan.js"),
-          directory + path.sep,
-          "scan-*",
-        ]),
+      start.mock.calls.some((call) =>
+        isDeepStrictEqual(call.arguments, [directory + path.sep, "scan-*"]),
       ),
     );
   });
