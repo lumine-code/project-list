@@ -34,7 +34,7 @@ describe("project-list standard opening gestures", () => {
       openExternal: t.mock.fn(async () => ""),
       showInFolder: t.mock.fn(async () => ""),
     };
-    owner.openExternalService = external;
+    leases.add(main.consumeOpenExternal(external));
     t.mock.method(lumine.application, "openWindow", async () => {});
     open = t.mock.method(lumine.workspace, "open");
     model = host.getModel();
@@ -44,7 +44,6 @@ describe("project-list standard opening gestures", () => {
 
   afterEach(async () => {
     leases.dispose();
-    owner.openExternalService = null;
     await lumine.packages.deactivatePackage("project-list");
     await host.destroy();
     for (const editor of lumine.workspace.getTextEditors()) {
@@ -406,6 +405,26 @@ describe("project-list standard opening gestures", () => {
     } finally {
       lumine.project.setPaths(previousPaths);
       await lumine.fileWatchClient.settlePendingTeardown();
+    }
+  });
+  it("uses the surviving opener before withdrawal callbacks finish", () => {
+    const hub = new lumine.packages.serviceHub.constructor();
+    const main = lumine.packages.getActivePackage("project-list").mainModule;
+    const newer = {};
+    let selected;
+    try {
+      hub.consume("open-external", "^1", () => ({
+        dispose() {
+          selected = owner.openExternalService;
+        },
+      }));
+      hub.consume("open-external", "^1", main.consumeOpenExternal.bind(main));
+      const current = hub.provide("open-external", "1.0.0", newer);
+      assert.equal(owner.openExternalService, newer);
+      current.dispose();
+      assert.equal(selected, external);
+    } finally {
+      hub.clear();
     }
   });
 });
