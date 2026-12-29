@@ -42,6 +42,30 @@ describe("project-list item actions", () => {
     assert.deepEqual(globalThis.callArgs(rebuild), [[false]]);
   });
 
+  it("releases the insertion editor after the project list closes", async () => {
+    const editor = await lumine.workspace.open();
+    list.restart = false;
+    list.items = [];
+    await list.selectListHost.show();
+    const record = list.windowLists.get(lumine.workspace.getMainWindow());
+    assert.ok(record.editor === editor);
+    list.selectListHost.cancel();
+    assert.ok(record.editor == null, "The closed list retained its original editor");
+  });
+
+  it("disposes every rendered folder icon when a project leaves the list", async (t) => {
+    list.selectList.getElement();
+    const apply = t.mock.method(lumine.icons, "applyTo");
+    await list.selectList.setItems([{ title: "Many", paths: ["a", "b"], text: "Many" }]);
+    const icons = apply.mock.calls.filter(
+      ({ arguments: args }) => args[1]?.context === "project-list",
+    );
+    assert.equal(icons.length, 2);
+    const releases = icons.map(({ result }) => t.mock.method(result, "dispose"));
+    await list.selectList.setItems([]);
+    for (const release of releases) assert.equal(release.mock.callCount(), 1);
+  });
+
   it("describes its declared actions through the command registry and keymap", async () => {
     const item = {
       title: "Selected",
