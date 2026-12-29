@@ -82,7 +82,7 @@
     }
   },
   "dependencies": {
-    "@lumine-code/season": "github:lumine-code/season#de43febbfbf70a0d1960afc502c4b7d4dd833ef7",
+    "@lumine-code/season": "github:lumine-code/season#ec9d4ba281e215e6bfad642ae8b3ad496b8bae5e",
     "tinyglobby": "^0.2.17"
   },
   "devDependencies": {
